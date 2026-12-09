@@ -1,0 +1,1480 @@
+---
+title: "Thinking Critically with Data in Python"
+subtitle: "Part 2 Walkthrough"
+author: "Dr. Chester Ismay"
+format: html
+jupyter: python3
+---
+
+# Part 2: Making a Claim You Can Defend
+
+## Day 1: Frames, Samples, and Chance
+
+### 1. A Simulated State: A Population We Can See
+
+In real work we never see the whole population. Today we simulate one, so
+that we can check every method against the right answer. Every free-throw
+percentage below is made up by the code.
+
+A state has 9,000 high school varsity basketball players: 4,000 at large schools,
+3,000 at medium schools, and 2,000 at small schools. We want the average
+free-throw percentage across the whole state.
+
+```{python}
+#| label: given-load-packages
+# Load packages
+import numpy as np
+import polars as pl
+from polars import col
+import moderndive as md
+from moderndive import specify, get_confidence_interval
+import plotly.express as px
+```
+
+```{python}
+#| label: given-simulate-each-player-s
+# Simulate each player's free-throw percentage by school size
+rng = np.random.default_rng(2026)
+group_sizes = {"large": 4000, "medium": 3000, "small": 2000}
+group_means = {"large": 0.68, "medium": 0.65, "small": 0.57}
+state = pl.concat([
+    pl.DataFrame({
+        "school_size": [size] * n,
+        "ft_pct": np.clip(rng.normal(group_means[size], 0.10, n), 0.2, 0.98),
+    })
+    for size, n in group_sizes.items()
+]).with_row_index("player_id")
+state.shape
+```
+
+```{python}
+# The truth we want to estimate: the population mean
+true_mean = ____
+round(true_mean, 4)
+```
+
+- In real work this number is unknown. Here we know it, so every estimate today
+  can be checked against it.
+
+---
+
+### 2. One Random Sample
+
+```{python}
+# One random sample of 50 players, and its mean free-throw percentage
+one_sample = md.rep_slice_sample(state, ____, seed=76)
+one_sample.select(mean_ft_pct=col("ft_pct").mean().round(4))
+```
+
+- The sample mean is close to the population mean, but not equal to it. A
+  different sample gives a different value.
+
+---
+
+### 3. Many Samples: The Sampling Distribution
+
+```{python}
+# 1,000 samples of 50 players, and the mean in each
+samples = (
+    md.rep_slice_sample(state, n=50, ____, seed=76)
+    .group_by("replicate")
+    .agg(mean_ft_pct=col("ft_pct").mean())
+)
+samples.select(
+    mean_of_means=col("mean_ft_pct").mean().round(3),
+    sd_of_means=col("mean_ft_pct").std().round(3),
+)
+```
+
+```{python}
+# The sampling distribution of the sample mean
+
+```
+
+- The sample means center on the population mean. Their spread, the **standard
+  error**, says how far one sample's mean tends to land from the truth.
+
+---
+
+### 4. Larger Samples, Narrower Spread
+
+```{python}
+# Standard error for three sample sizes
+pl.concat([
+    md.rep_slice_sample(state, n=n, reps=1000, seed=76)
+    .group_by("replicate")
+    .agg(mean_ft_pct=col("ft_pct").mean())
+    .select(n=pl.lit(n), standard_error=____.round(3))
+    for n in (25, 50, 100)
+])
+```
+
+- Larger samples land closer to the truth, on average. Keep this in mind: it is
+  true only when the samples come from the whole population.
+
+---
+
+### 5. A Confidence Interval from One Sample
+
+In practice we have one sample. The bootstrap resamples it, with replacement, to
+estimate how much the statistic would vary.
+
+```{python}
+# Bootstrap the mean from the one sample in item 2
+bootstrap_means = (
+    specify(one_sample, response="ft_pct")
+    .generate(reps=1000, ____, seed=76)
+    .calculate(____)
+)
+get_confidence_interval(bootstrap_means, level=0.95, type="percentile")
+```
+
+- The interval contains the population mean from item 1. A 95% interval method
+  catches the truth in about 95% of samples, *if* the samples come from the
+  population we care about.
+
+---
+
+### 6. Your Turn: A Bootstrap Interval for the Median
+
+The bootstrap works for other statistics too. Bootstrap the median of the same
+sample of 50 players, and check the interval against the state's median.
+
+```{python}
+# Bootstrap the median from the one sample in item 2
+bootstrap_medians = (
+    specify(one_sample, response="ft_pct")
+    .generate(reps=1000, type="bootstrap", seed=76)
+    .calculate(____)
+)
+ci_median = get_confidence_interval(bootstrap_medians, level=0.95, type="percentile")
+ci_median
+```
+
+```{python}
+# Does it contain the state median? Compare its width with the mean's interval
+true_median = ____
+ci_mean = get_confidence_interval(bootstrap_means, level=0.95, type="percentile")
+lower, upper = ci_median.row(0)
+mean_lower, mean_upper = ci_mean.row(0)
+(
+    round(true_median, 4),
+    lower <= true_median <= upper,
+    round(upper - lower, 3),
+    round(mean_upper - mean_lower, 3),
+)
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### 7. The State by School Size
+
+The players are not all alike. Look at the state by school size.
+
+```{python}
+# Players and mean free-throw percentage by school size
+state.group_by(____).agg(
+    n_players=pl.len(), mean_ft_pct=col("ft_pct").mean().round(3)
+).sort("mean_ft_pct")
+```
+
+- Small schools shoot worse in this simulated state. Keep this table in mind: the
+  next item builds a list that leaves out one of these groups.
+
+---
+
+### 8. The Frame: Teams That Post Stats Online
+
+We cannot reach every player. A survey team builds its list from teams that post
+statistics online. Small schools rarely do, so none of them make the list. That
+list is the **sampling frame**: the population we can actually sample from.
+
+```{python}
+# The frame leaves out small schools
+frame = state.filter(____)
+frame.height, round(frame["ft_pct"].mean(), 4)
+```
+
+- The frame's mean is higher than the state's, because the group it leaves out
+  shoots worse. Every sample from this frame inherits that gap.
+
+---
+
+### 9. One Sample from the Frame
+
+```{python}
+# A random sample of 100 players from the frame, and a bootstrap interval
+sample_100 = md.rep_slice_sample(frame, n=100, seed=1)
+boot_100 = (
+    specify(sample_100, ____)
+    .generate(reps=1000, type="bootstrap", seed=1)
+    .calculate(____)
+)
+ci_100 = get_confidence_interval(boot_100, level=0.95, type="percentile")
+ci_100
+```
+
+```{python}
+# Does the interval contain the true state mean?
+lower, upper = ci_100.row(0)
+____
+```
+
+- Nothing in the sample or the interval looks wrong. The sample was random, the
+  code ran, and the interval is a reasonable width. It still misses the state mean.
+
+---
+
+### 10. A Bigger Sample from the Frame
+
+```{python}
+# Ten times the sample size, from the same frame
+sample_1000 = md.rep_slice_sample(frame, ____, seed=1)
+boot_1000 = (
+    specify(sample_1000, response="ft_pct")
+    .generate(reps=1000, type="bootstrap", seed=1)
+    .calculate(stat="mean")
+)
+ci_1000 = get_confidence_interval(boot_1000, level=0.95, type="percentile")
+ci_1000
+```
+
+- The interval is narrower, and it is narrower around the wrong value. A bigger
+  sample from the same frame makes the estimate more precise, not more accurate.
+
+---
+
+### 11. How Often Does the Interval Catch the Truth?
+
+Repeat the whole study 100 times, from the full state and from the frame, and
+count how many 95% intervals contain the true mean.
+
+```{python}
+# Count intervals that contain the true mean, over 100 repeated studies
+def coverage(population, n, studies=100):
+    hits = 0
+    for i in range(studies):
+        s = md.rep_slice_sample(population, n=n, seed=1000 + i)
+        boot = (
+            specify(s, response="ft_pct")
+            .generate(reps=500, type="bootstrap", seed=i)
+            .calculate(stat="mean")
+        )
+        lower, upper = get_confidence_interval(boot, level=0.95, type="percentile").row(0)
+        hits += ____
+    return hits
+
+pl.DataFrame({
+    "sample_size": [100, 1000],
+    "from_full_state": [coverage(state, 100), coverage(state, 1000)],
+    "from_frame": [coverage(frame, 100), coverage(frame, 1000)],
+})
+```
+
+- From the full state, about 95 of 100 intervals catch the truth, as promised.
+- From the frame, far fewer do, and with the bigger samples none do. The
+  "95%" in a confidence interval assumes that the frame is the population.
+
+---
+
+### 12. What Can Fix It?
+
+No statistic can recover a group that was never sampled. The fixes are upstream:
+
+- **Reach the missing group.** Sample small schools separately, then combine the
+  groups in proportion to their known sizes.
+- **Narrow the claim.** Report the result for the frame ("players on teams that
+  post statistics online"), not for the state.
+
+```{python}
+# Sample 100 players from each school size, then weight each group by its share
+stratified = pl.concat([
+    md.rep_slice_sample(state.filter(col("school_size") == size), n=100, seed=7)
+    .select("school_size", "ft_pct")
+    for size in group_sizes
+])
+weights = {size: ____ for size, n in group_sizes.items()}
+weighted_mean = sum(
+    weights[size] * stratified.filter(col("school_size") == size)["ft_pct"].mean()
+    for size in group_sizes
+)
+round(weighted_mean, 4), round(true_mean, 4)
+```
+
+- The weighted estimate lands close to the truth, because every group was sampled
+  and the group sizes are known.
+
+---
+
+### 13. Your Turn: A Real Frame from Part 1
+
+The NBA Draft Combine measured some players and not others. Suppose we used the
+measured players to estimate the average minutes played by an NBA player in
+2025-26.
+
+```{python}
+#| label: given-day1-data
+# The Part 1 data, with one combine row per player, so we can mark which players were measured
+data = "https://raw.githubusercontent.com/ismayc/nba-season-data/main/data/"
+per100 = pl.read_csv(data + "2025-26/per100.csv")
+wingspan = (
+    pl.read_csv(data + "combine/anthro.csv")
+    .drop_nulls("wingspan")
+    .with_columns(wingspan_advantage=col("wingspan") - col("height_wo_shoes"))
+)
+wingspan_one = wingspan.sort("combine_year").unique("player_id", keep="last", maintain_order=True)
+players = per100.with_columns(
+    measured=col("player_id").is_in(wingspan_one["player_id"].to_list())
+)
+```
+
+```{python}
+# Minutes played, for measured and unmeasured players, and the league mean
+
+```
+
+```{python}
+# A random sample of 100 measured players, and a bootstrap interval for mean minutes
+measured_sample = md.rep_slice_sample(players.filter(col("measured")), n=100, seed=3)
+boot_mp = (
+    specify(measured_sample, ____)
+    .generate(reps=1000, type="bootstrap", seed=3)
+    .calculate(stat="mean")
+)
+get_confidence_interval(boot_mp, level=0.95, type="percentile")
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### 14. Is It Chance? A Test by Shuffling
+
+Part 1, Day 2 found that among shooting guards, a bigger wingspan advantage went
+with more blocks (a correlation of about 0.32, the largest of the five positions).
+Could a correlation that large appear by chance among 91 shooting guards, even if
+wingspan had nothing to do with blocks?
+
+```{python}
+#| label: given-positions
+# Add each measured player's position as drafted and wingspan advantage (Part 1, Day 2's id join)
+measured = (
+    players
+    .filter(col("measured"))
+    .join(wingspan_one.select("player_id", "position", "wingspan_advantage"), on="player_id")
+    .with_columns(position=col("position").str.extract(r"^([A-Z]+)"))
+)
+guards = measured.filter(col("position") == "SG")
+guards.height
+```
+
+```{python}
+# The observed correlation for shooting guards
+from moderndive import get_p_value, visualize, shade_p_value
+
+observed_g = specify(guards, formula="blk ~ wingspan_advantage").calculate(____)
+observed_g
+```
+
+```{python}
+# Shuffle blocks across shooting guards 1,000 times: a world where wingspan does not matter
+null_g = (
+    specify(guards, formula="blk ~ wingspan_advantage")
+    .hypothesize(____)
+    .generate(reps=1000, ____, seed=76)
+    .calculate(stat="correlation")
+)
+visualize(null_g, bins=25, engine="plotly") + shade_p_value(obs_stat=observed_g, direction="two-sided")
+```
+
+```{python}
+# The share of shuffles at least as far from zero as the observed correlation
+get_p_value(null_g, obs_stat=observed_g, ____)
+```
+
+- Shuffling the `blk` column breaks any link between wingspan and blocks, which is
+  exactly what the null hypothesis says. The histogram shows the correlations that
+  chance alone produces.
+- Very few shuffles reach a correlation as far from zero as the real one. A
+  correlation this large is hard to explain by chance among these 91 shooting
+  guards.
+
+---
+
+### 15. The Same Test for Centers
+
+```{python}
+# The same test for centers
+centers = measured.filter(____)
+observed_c = specify(centers, formula="blk ~ wingspan_advantage").calculate(stat="correlation")
+null_c = (
+    specify(centers, formula="blk ~ wingspan_advantage")
+    .hypothesize(null="independence")
+    .generate(reps=1000, type="permute", seed=76)
+    .calculate(stat="correlation")
+)
+centers.height, observed_c, get_p_value(null_c, obs_stat=observed_c, direction="two-sided")
+```
+
+- Shuffles produce a correlation as far from zero as this one often, so chance
+  explains it easily.
+- That does not show that wingspan has *no* relationship with blocks for centers,
+  the position that blocks the most. With 54 players, a small relationship could
+  hide in the noise. "Not statistically significant" is not the same as "no
+  effect".
+
+---
+
+### 16. What a p-Value Does Not Fix
+
+```{python}
+# All measured players at once
+observed_all = ____, formula="blk ~ wingspan_advantage").calculate(stat="correlation")
+null_all = (
+    ____, formula="blk ~ wingspan_advantage")
+    .hypothesize(null="independence")
+    .generate(reps=1000, type="permute", seed=76)
+    .calculate(stat="correlation")
+)
+measured.height, observed_all, get_p_value(null_all, obs_stat=observed_all, direction="two-sided")
+```
+
+- None of the 1,000 shuffles comes close, so the p-value is reported as 0 (that
+  is, below 1 in 1,000).
+- **The frame.** Every test here uses only measured players. The p-value says how
+  surprising the correlation is *among them*. It cannot reach players the frame
+  left out (items 11 and 13).
+- **The size.** With 363 players, even a modest correlation gives a tiny p-value.
+  A p-value measures surprise under the null hypothesis, not how large or how
+  important a relationship is. Report the correlation itself next to it.
+- **What else explains it.** Position accounts for part of the overall correlation
+  (Part 1, Day 2), and no p-value removes that.
+
+---
+
+## Day 2: Intervals, Tests, and the Test Score That Lies
+
+### Critical Thinking Check: Who Is Missing?
+
+Our sample came from the frame, and every player in the frame had the same chance
+of selection. Real studies rarely sample from the whole population. For two
+decades, about 86% of genetic association studies (GWAS) drew participants of
+European ancestry. Genetic risk scores built from those studies predict disease in
+Asian populations with about half the accuracy, and in African populations with
+about a quarter (Xihong Lin, in the arXiv companion to Donoho et al., 2026).
+
+Using the vocabulary of Day 1, what went wrong? Would a larger sample fix
+it? And where did a frame like this one show up in Part 1?
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### Day 1 Review Questions
+
+**(1.1)** What is a sampling frame?
+
+A. The sample size. \
+B. The list or source that a sample is actually drawn from. \
+C. The population parameter. \
+D. The confidence level.
+
+---
+
+**(1.2)** A frame leaves out a group that differs from the rest. What happens to
+the confidence interval as the sample size grows?
+
+A. It gets narrower and moves toward the true value. \
+B. It gets wider. \
+C. It gets narrower around the wrong value. \
+D. Nothing changes.
+
+---
+
+**(1.3)** In item 11, why do intervals from the full state catch the truth about 95
+times out of 100?
+
+A. Because the samples are large. \
+B. Because the samples come from the population we want to describe. \
+C. Because the bootstrap uses 500 resamples. \
+D. Because free-throw percentages are normal.
+
+---
+
+**(1.4)** Which fix can work when a frame leaves out small schools?
+
+A. Take a larger sample from the same frame. \
+B. Use a 99% interval instead of a 95% interval. \
+C. Sample small schools as well, and weight each group by its size. \
+D. Remove outliers from the sample.
+
+---
+
+**(1.5)** A permutation test of wingspan advantage against blocks, among all 363
+measured players, gives a p-value below 0.001. Which statement does it support?
+
+A. A longer wingspan causes more blocks. \
+B. The relationship is strong. \
+C. Among measured players, a correlation this large rarely appears by chance. \
+D. The relationship holds for every NBA player.
+
+---
+
+### 17. The t Interval: The Same Question, by Formula
+
+On Day 1 we bootstrapped one sample of 50 players to get an interval for the mean
+(item 5). A formula answers the same question without resampling: the sample mean,
+plus or minus a multiplier from the t distribution times the standard error.
+
+```{python}
+# The t interval for the mean, from the one sample in item 2
+md.t_test(one_sample, ____)
+```
+
+```{python}
+# The t interval next to the bootstrap interval from item 5
+pl.concat([
+    md.t_test(one_sample, response="ft_pct").select(____),
+    ____,
+]).with_columns(
+    col(____).round(4),
+    method=pl.Series(["t", "percentile bootstrap"]),
+)
+```
+
+- The t interval runs from about 0.6265 to 0.6851. The bootstrap interval from item 5
+  ran from about 0.629 to 0.685. For 50 players from a roughly symmetric
+  population, the two methods give nearly the same answer.
+- `md.t_test` uses the formula: the mean, plus or minus a multiplier times the
+  standard error. The multiplier comes from the t distribution, and it is a
+  little more than the normal curve's 1.96, because the standard error is
+  estimated from the sample too. With fewer players it grows.
+
+---
+
+### 18. Which Interval Catches the Truth?
+
+Both intervals promise 95%. Because we know the state's true mean, we can check the
+promise: draw many samples, build both intervals from each, and count how often
+each one contains the truth.
+
+```{python}
+#| label: given-interval-race
+# Many samples, one interval from each, and how often the intervals catch the truth
+def many_samples(population, n, reps):
+    return md.rep_slice_sample(population, n=n, reps=reps, replace=True, seed=76).partition_by("replicate")
+
+def t_intervals(population, column, n, reps=300):
+    return pl.concat([md.t_test(sample, response=column) for sample in many_samples(population, n, reps)])
+
+def percentile_intervals(population, column, n, reps=200):
+    return pl.concat([
+        get_confidence_interval(
+            specify(sample, response=column)
+            .generate(reps=1000, type="bootstrap", seed=76)
+            .calculate(stat="mean"),
+            level=0.95, type="percentile",
+        )
+        for sample in many_samples(population, n, reps)
+    ])
+
+def coverage(intervals, truth, n):
+    return intervals.select(
+        n=pl.lit(n),
+        coverage=((col("lower_ci") <= truth) & (col("upper_ci") >= truth)).mean(),
+        miss_low=(col("upper_ci") < truth).mean(),    # the whole interval sits below the truth
+        miss_high=(col("lower_ci") > truth).mean(),   # the whole interval sits above it
+    )
+```
+
+```{python}
+# Coverage of the t interval, over 300 samples each of 5, 10, and 30 players
+pl.concat([coverage(____, true_mean, n) for n in (5, 10, 30)])
+```
+
+```{python}
+# Coverage of the percentile bootstrap interval, over 200 samples of 5 players
+coverage(____, true_mean, 5)
+```
+
+```{python}
+#| label: given-solution-t-race
+#| deck: false
+# Solution run with many more samples: the t interval, over 1,000 samples of each size
+pl.concat([coverage(t_intervals(state, "ft_pct", n, reps=1000), true_mean, n) for n in (5, 10, 30)])
+```
+
+```{python}
+#| label: given-solution-percentile-race
+#| deck: false
+# Solution run with many more samples: the percentile interval, over 1,000 samples of each size
+# (seconds on a laptop, several minutes in the browser)
+pl.concat([
+    coverage(percentile_intervals(state, "ft_pct", n, reps=1000), true_mean, n) for n in (5, 10, 30)
+])
+```
+
+- In the live run, the t interval caught the true mean in 94%, 97.3%, and 95% of
+  300 samples of 5, 10, and 30 players. The percentile bootstrap caught it in only
+  82% of 200 samples of 5 players.
+- Each percentile interval needs its own 1,000 resamples, so the live run uses few
+  samples, and its numbers are rough by a few points. The solution runs 1,000
+  samples of each size for both intervals (the last two cells): the t interval
+  covers 94.8%, 95.1%, and 94.2%, with its misses split about evenly between the
+  two sides, and the percentile bootstrap 83.5%, 89.8%, and 92.7%.
+- With 30 players the two come close together. The percentile interval is too
+  narrow in small samples, because a resample cannot spread wider than the
+  sample it came from.
+- This matches David Diez's 2013 simulation study of these intervals, and a much
+  larger replication of it: for a mean, the t interval had the best coverage of
+  the five methods tested, in every population and sample size, and the
+  percentile bootstrap was the worst in nearly all of them.
+
+---
+
+### 19. Skewed Data: Misses on One Side
+
+Free-throw percentages are roughly symmetric. Many real measurements are not.
+Blocks per 100 possessions has a long right tail: most players block few shots,
+and a few centers block many. Use the 2025-26 regulars as a population we can see.
+
+```{python}
+# Blocks per 100 for players with 500 or more minutes: a skewed population
+regulars = players.filter(col("mp") >= 500).drop_nulls("blk")
+regulars.select(
+    n_players=pl.len(),
+    mean_blk=col("blk").mean().round(3),
+    median_blk=col("blk").median().round(3),
+    skewness=____.round(2),
+)
+```
+
+```{python}
+# The t interval on blocks, over 300 samples each of 10, 30, and 100 players
+true_blk = regulars["blk"].mean()
+pl.concat([coverage(____, true_blk, n) for n in (10, 30, 100)])
+```
+
+```{python}
+#| label: given-solution-blocks-race
+#| deck: false
+# Solution run with many more samples: the t interval on blocks, over 1,000 samples of each size
+pl.concat([coverage(t_intervals(regulars, "blk", n, reps=1000), true_blk, n) for n in (10, 30, 100)])
+```
+
+- Among the 379 regulars, the mean is 0.967 blocks and the median 0.7: the long
+  right tail pulls the mean up. The skewness is 1.8, where a symmetric population
+  has 0.
+- In the live run of 300 samples, most misses are low at every size: with 100
+  players, 4.7% of the intervals sit wholly below the truth and 1.3% above it.
+- The solution's run of 1,000 samples: with 10 players, the t interval covers
+  90.9%, and 8.8% of the intervals sit wholly below the truth and 0.3% above it. A small
+  sample usually misses the few big shot blockers, so its mean and its spread
+  both come out too small. With 100 players coverage is 94.3%, still a little
+  short of 95%, and the misses split 4.6% low and 1.1% high, not 2.5% on each side.
+- A rule of thumb from Tim Hesterberg: for a skewed population, the t interval
+  needs a sample of about 30 times the squared skewness, here about 100 players. Even
+  then the misses lean to one side. Coverage alone hides that, so look at
+  both tails, and ask whether the mean is the right summary at all (the median
+  from item 6 is the other choice).
+
+---
+
+### 20. A t-Test Next to the Shuffle
+
+Do players at large schools shoot free throws better than players at medium
+schools? Take 40 players from each, and test the difference in means two ways.
+
+```{python}
+# 40 players from each group, and a two-sample t-test
+two_groups = pl.concat([
+    md.rep_slice_sample(state.filter(col("school_size") == size_group), n=40, seed=76)
+    for size_group in ("large", "medium")
+])
+md.t_test(two_groups, ____, ____)
+```
+
+```{python}
+# The same question by shuffling the school labels 1,000 times
+observed_diff = specify(two_groups, formula="ft_pct ~ school_size").calculate(
+    ____, order=("large", "medium")
+)
+null_diff = (
+    specify(two_groups, formula="ft_pct ~ school_size")
+    .hypothesize(null="independence")
+    .generate(reps=1000, type="permute", seed=76)
+    .calculate(____, order=("large", "medium"))
+)
+observed_diff, get_p_value(null_diff, obs_stat=observed_diff, direction="two-sided")
+```
+
+- The large-school players in this sample average 0.015 more. The t-test gives
+  a p-value of 0.537, and the shuffle 0.536.
+- The two tests answer the same question. The shuffle builds the null
+  distribution by simulation; the t-test uses a formula for it. When the
+  conditions hold, they agree, and the t-test needs no resampling.
+- We know the truth here: large schools shoot about 0.026 better (item 7). Neither
+  test finds it with 40 players per group. As with the centers (item 15),
+  "not statistically significant" is not "no difference".
+
+---
+
+### Critical Thinking Check: Would You Call This Significant?
+
+A colleague compares free-throw percentage for 5 players from each of two large
+schools. Their 95% bootstrap percentile interval for the difference in means
+excludes zero, so they write: "The difference is statistically significant." Both
+schools come from the same population, so any difference is chance. How often does
+their rule raise a false alarm? Compare it with a t-test.
+
+```{python}
+#| label: given-false-alarms
+# Two groups drawn from the same players, so the true difference is zero
+def two_alike_groups(population, n, reps):
+    return [
+        sample.with_columns(
+            group=pl.when(pl.int_range(pl.len()) < n).then(pl.lit("a")).otherwise(pl.lit("b"))
+        )
+        for sample in many_samples(population, 2 * n, reps)
+    ]
+
+def t_test_rejects(population, n, reps=300):
+    return pl.concat([
+        md.t_test(pair, formula="ft_pct ~ group", order=("a", "b"))
+        for pair in two_alike_groups(population, n, reps)
+    ]).select(n=pl.lit(n), t_test_rejects=(col("p_value") < 0.05).mean())
+
+def percentile_excludes_zero(population, n, reps=150):
+    return pl.concat([
+        get_confidence_interval(
+            specify(pair, formula="ft_pct ~ group")
+            .generate(reps=1000, type="bootstrap", seed=76)
+            .calculate(stat="diff in means", order=("a", "b")),
+            level=0.95, type="percentile",
+        )
+        for pair in two_alike_groups(population, n, reps)
+    ]).select(
+        n=pl.lit(n),
+        percentile_excludes_zero=((col("lower_ci") > 0) | (col("upper_ci") < 0)).mean(),
+    )
+```
+
+```{python}
+# How often the t-test says significant, over 300 pairs per group size
+large = state.filter(col("school_size") == "large")
+pl.concat([____ for n in (5, 10, 30)])
+```
+
+```{python}
+# How often the percentile interval excludes zero, over 150 pairs of 5 players each
+____
+```
+
+```{python}
+#| label: given-solution-false-alarms
+#| deck: false
+# Solution run with many more samples: both rules, over 1,000 pairs per group size
+# (seconds on a laptop, several minutes in the browser)
+pl.concat([t_test_rejects(large, n, reps=1000) for n in (5, 10, 30)]).join(
+    pl.concat([percentile_excludes_zero(large, n, reps=1000) for n in (5, 10, 30)]), on="n"
+)
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### 21. Two Goals: Inference and Prediction
+
+- **Inference** asks what is true of a population, and how sure we can be (Day 1).
+- **Prediction** asks how close a model's guesses will be for new cases it has
+  never seen.
+- A prediction model is judged on data it did not learn from. Everything for the rest of
+  today protects that rule, and shows how easily it breaks without an error.
+
+---
+
+### 22. The Data: Player Box Scores
+
+```{python}
+#| label: given-scikit-learn-for-the
+# scikit-learn for the models
+from sklearn.model_selection import train_test_split, cross_val_score, KFold
+from sklearn.preprocessing import StandardScaler, MinMaxScaler, PolynomialFeatures
+from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.feature_selection import SelectKBest, f_regression
+from sklearn.metrics import root_mean_squared_error
+```
+
+```{python}
+# Every player's line in every 2025-26 NBA game, from the nba-season-data repo
+
+```
+
+```{python}
+# Regular-season games that a player played, with his minutes recorded
+
+```
+
+```{python}
+#| label: given-eight-features-and-the
+# Eight features from the box score, and the points scored
+features = ["minutes", "orb", "drb", "ast", "stl", "blk", "tov", "pf"]
+X = games.select(features).to_pandas()
+y = games.get_column("pts").to_pandas()
+X.shape
+```
+
+- Each row is one player in one game. A few regular-season rows marked as played
+  have no `minutes`, and every one of them is an all-zero line. We drop them.
+- All eight features are recorded during the same game as the points. So the model
+  fills in a missing number on a finished box score. It does not forecast a game
+  before tip-off.
+- scikit-learn works with pandas, so we convert at this boundary.
+
+---
+
+### 23. The Training/Test Split
+
+```{python}
+# Hold out 20% of the games for testing
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, ____, random_state=76
+)
+X_train.shape, X_test.shape
+```
+
+- The test set is a stand-in for the future. The model must not learn anything
+  from it, not even indirectly.
+
+---
+
+### 24. Fit, Predict, Evaluate
+
+```{python}
+# Fit on training data only, then predict both sets
+model = LinearRegression().fit(____)
+round(root_mean_squared_error(y_train, model.predict(X_train)), 2), round(
+    root_mean_squared_error(y_test, model.predict(X_test)), 2
+)
+```
+
+- RMSE is the typical size of a prediction error, in points. The test RMSE is
+  our honest estimate for new games like these. Here the two are close, because
+  eight coefficients learned from over 21,000 games have little room to fit noise.
+
+---
+
+### 25. Scale Before the Split: A Rule That Changes Nothing Here
+
+A common warning: do not learn anything (such as a mean for scaling) from the full
+data before you split it. Try breaking the rule.
+
+```{python}
+# Leak: fit the scaler on ALL rows, test rows included, then scale both parts
+scaler_all = StandardScaler().fit(X)
+leaky = LinearRegression().fit(scaler_all.transform(X_train), y_train)
+leaky_rmse = root_mean_squared_error(y_test, leaky.predict(scaler_all.transform(X_test)))
+
+# No leak: the scaler learns from the training data only, inside a pipeline
+clean = make_pipeline(____).fit(X_train, y_train)
+clean_rmse = root_mean_squared_error(y_test, clean.predict(X_test))
+
+round(leaky_rmse, 4), round(clean_rmse, 4)
+```
+
+- The two test RMSEs are identical. A plain linear regression gives the same
+  predictions whether or not its inputs are scaled, so scaling cannot leak anything
+  into it.
+- The rule is still right. Models that *do* depend on scale (regularized
+  regression, nearest neighbors) and steps that learn more than a mean can leak.
+  The next item shows one.
+
+---
+
+### 26. A Leak That Shows: Choosing Features with All the Data
+
+Simulate 200 cases with 2,000 features of pure noise. The outcome is also noise,
+so no feature can predict it.
+
+```{python}
+#| label: given-pure-noise-no-feature
+# Pure noise: no feature has anything to do with the outcome
+rng = np.random.default_rng(1)
+X_noise = rng.normal(size=(200, 2000))
+y_noise = rng.normal(size=200)
+folds = KFold(5, shuffle=True, random_state=76)
+```
+
+```{python}
+# Leak: pick the 20 features most related to y using ALL rows, then cross-validate
+selector_all = SelectKBest(f_regression, k=20).fit(X_noise, y_noise)
+leaky_r2 = cross_val_score(
+    LinearRegression(), ____, y_noise, cv=folds, scoring="r2"
+).mean()
+round(leaky_r2, 3)
+```
+
+- An R² above zero says the model explains some of the outcome on data it did not
+  see. The outcome is noise, so the true answer is zero or less. The features were
+  chosen *because* they matched the outcome in every row, including the rows used
+  for testing.
+
+---
+
+### 27. Pipelines Keep Every Step Inside the Training Data
+
+```{python}
+# No leak: feature selection happens inside each training fold
+pipeline = make_pipeline(____)
+clean_r2 = cross_val_score(pipeline, X_noise, y_noise, cv=folds, scoring="r2").mean()
+round(clean_r2, 3)
+```
+
+- With the selection inside the pipeline, cross-validation reports what is true:
+  the noise predicts nothing (a negative R² means worse than guessing the mean).
+- Put every step that learns from data (scaling, imputing, selecting) inside the
+  pipeline, and hand the whole pipeline to cross-validation.
+
+---
+
+### 28. Cross-Validation
+
+One train/test split is one draw. Cross-validation rotates the test set through
+five folds.
+
+```{python}
+# Five-fold cross-validated RMSE for the box score model
+cv_rmse = -cross_val_score(
+    make_pipeline(StandardScaler(), LinearRegression()),
+    X, y, ____, scoring="neg_root_mean_squared_error",
+)
+cv_rmse.round(2), round(cv_rmse.mean(), 2)
+```
+
+- The fold RMSEs differ by up to about 0.2 points, small next to an RMSE near 5.8,
+  because each fold holds over 5,000 games. With this much data, one split is a
+  fair estimate. With a few hundred rows, the folds can disagree far more, and a
+  single split could land on any of them.
+
+---
+
+### 29. Overfitting
+
+```{python}
+# Training and test RMSE as a one-feature model grows more flexible, fit on 100 training games
+small = X_train.sample(100, random_state=76)
+small_y = y_train.loc[small.index]
+rows = []
+for degree in range(1, 9):
+    poly = make_pipeline(
+        MinMaxScaler(),
+        ____,
+        LinearRegression(),
+    ).fit(small[["minutes"]], small_y)
+    rows.append({
+        "degree": degree,
+        "train_rmse": root_mean_squared_error(small_y, poly.predict(small[["minutes"]])),
+        "test_rmse": root_mean_squared_error(y_test, poly.predict(X_test[["minutes"]])),
+    })
+overfit = pl.DataFrame(rows)
+px.line(
+    overfit.unpivot(index="degree", variable_name="set", value_name="rmse"),
+    x="degree", y="rmse", color="set", markers=True,
+    title="Training and test RMSE by polynomial degree",
+)
+```
+
+```{python}
+# The degree with the lowest test RMSE
+
+```
+
+- Training error keeps falling as the model grows more flexible. Test error is
+  lowest at a low degree, then rises. Judge a model only on data it has not seen.
+- Overfitting needs flexibility that is large next to the data. That is why this fit
+  uses 100 training games. Fit on all the training games, the same curve is almost
+  flat.
+
+---
+
+### 30. Your Turn: How Many Features?
+
+In item 26 the leak picked 20 features. Change `k` to 5 and to 100. How does the
+leaky R² change, and does the pipeline's R² change the same way?
+
+```{python}
+# Leaky and clean R², for three values of k
+
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### Critical Thinking Check: Would You Accept This Classifier from a Machine?
+
+You ask an AI assistant whether the eight features can flag big scoring games: the
+top 10% by points. It returns this code and the answer "The classifier is 92.0%
+accurate, so it reliably identifies big scoring games."
+
+```{python}
+#| label: given-ai-classifier
+# Code from an AI assistant
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score
+
+cutoff = y.quantile(0.9)
+clf = make_pipeline(StandardScaler(), LogisticRegression())
+clf.fit(X_train, y_train > cutoff)
+ai_pred = clf.predict(X_test)
+round(accuracy_score(y_test > cutoff, ai_pred), 3)
+```
+
+Before you accept it, check two numbers: the accuracy of a "model" that always
+says "not a big game", and the share of the big test games that the classifier
+catches.
+
+```{python}
+# Accuracy if we always say "not a big game"
+big_test = y_test > cutoff
+round(float(____), 3)
+```
+
+```{python}
+# The share of big test games that the classifier flags (its recall)
+from sklearn.metrics import ____
+round(float(____(big_test, ai_pred)), 3)
+```
+
+```{python}
+#| label: given-ai-cutoff
+# The AI set the cutoff with every game. The cutoff from training games only,
+# and the share of all games above the cutoff:
+cutoff, y_train.quantile(0.9), round(float((y > cutoff).mean()), 3)
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+## Day 3: Audit a Pipeline
+
+### Critical Thinking Check: What Would Change It, and What Does It Not Say?
+
+**What would change it.** Item 29 shows test error rising once the degree passes
+a low value, so more flexibility hurt. Large language models have far more
+parameters than training examples, which by this logic should be hopeless
+overfitting. Donoho et al. (2026) describe exactly that "initial 'overfitting'
+reaction many statisticians had to LLMs," followed by the realization that such
+models predict well anyway. Does that contradict the figure?
+
+**What it does not say.** The test RMSE from item 24 is our honest estimate of how
+far off the points predictions will be. A team wants to use the model on next
+season's playoff games, or on WNBA games. What does the test RMSE tell them, and
+what does it not?
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### Day 2 Review Questions
+
+**(2.1)** You fit a scaler on all rows before the train/test split, then fit a plain
+linear regression. The test RMSE matches the pipeline version exactly. Why?
+
+A. The scaler did nothing. \
+B. Linear regression gives the same predictions whether or not the inputs are
+scaled. \
+C. The test set was too small to show a difference. \
+D. The leak and the pipeline are the same code.
+
+---
+
+**(2.2)** Features are chosen by their relationship with the outcome using all
+rows, then the model is cross-validated. What is wrong?
+
+A. Nothing, as long as cross-validation is used. \
+B. The test folds helped choose the features, so the score is too optimistic. \
+C. Cross-validation needs more folds. \
+D. The features should be scaled first.
+
+---
+
+**(2.3)** Which statement about overfitting is supported by item 29?
+
+A. More flexible models always predict better. \
+B. Training error is the best guide to test error. \
+C. Training error kept falling while test error rose after a low degree. \
+D. Degree 10 is the best model.
+
+---
+
+**(2.4)** A model's test RMSE comes from a random 20% of 2025-26 regular-season NBA
+games. What does it estimate?
+
+A. Error for any basketball game. \
+B. Error for games like those in the data: the same league and season. \
+C. Error for next season's playoff games. \
+D. The error of the best possible model.
+
+---
+
+**(2.5)** With samples of 100 regulars, the t interval for mean blocks per 100 caught
+the truth 94.3% of the time, close to 95%. What does that coverage hide?
+
+A. Nothing: 94.3% is within chance of 95%. \
+B. The misses fall mostly on one side: 4.6% of the intervals were too low and 1.1%
+too high. \
+C. The intervals were too wide. \
+D. Blocks are not a real measurement.
+
+---
+
+**(2.6)** With 5 players per group, a colleague calls a difference significant
+because its 95% bootstrap percentile interval excludes zero. What is wrong?
+
+A. Nothing: excluding zero is what significant means. \
+B. When there is no difference, this rule says significant more often than 5%
+of the time. \
+C. The interval should be 99%. \
+D. A bootstrap interval cannot be built for a difference.
+
+---
+
+### 31. The Report You Are Asked to Review
+
+A colleague sends you this summary, with the code that produced it:
+
+> "Across the NBA, wingspan matters for rebounding. Each extra inch of wingspan
+> advantage goes with more defensive rebounds per 100 possessions, and a model
+> built on wingspan, height, and rebounding predicts a player's defensive
+> rebounds almost perfectly (cross-validated R² = 1.00)."
+
+Your job: reproduce the numbers, find what is wrong, fix it, and write the claim
+the data supports. Every tool you need is from Part 1 and Days 1 and 2.
+
+---
+
+### 32. The Pipeline, as Written
+
+```{python}
+#| label: given-colleague-pipeline
+# The colleague's code, exactly as sent
+from sklearn.model_selection import cross_val_score, KFold
+from sklearn.linear_model import LinearRegression
+
+data = "https://raw.githubusercontent.com/ismayc/nba-season-data/main/data/"
+per100 = pl.read_csv(data + "2025-26/per100.csv")
+combine = pl.read_csv(data + "combine/anthro.csv")
+
+wing = combine.drop_nulls("wingspan").with_columns(
+    wingspan_advantage=col("wingspan") - col("height_wo_shoes")
+)
+nba = per100.join(wing, on="player", how="inner")
+
+slope = LinearRegression().fit(
+    nba.select("wingspan_advantage").to_pandas(), nba["drb"].to_pandas()
+).coef_[0]
+
+model_features = ["wingspan_advantage", "height_wo_shoes", "orb", "trb", "blk"]
+model_data = nba.drop_nulls(model_features + ["drb"])
+r2 = cross_val_score(
+    LinearRegression(),
+    model_data.select(model_features).to_pandas(),
+    model_data["drb"].to_pandas(),
+    cv=KFold(5, shuffle=True, random_state=76),
+    scoring="r2",
+).mean()
+
+round(slope, 3), round(r2, 2), model_data.height
+```
+
+```{python}
+#| label: given-colleague-chart
+# The colleague's chart of rebounding for five big men
+bigs = ["Rudy Gobert", "Anthony Davis", "Jarrett Allen", "Walker Kessler", "Charles Bassey"]
+px.bar(
+    nba.filter(col("player").is_in(bigs))
+    .unpivot(on=["orb", "drb", "trb"], index="player",
+             variable_name="type", value_name="per_100"),
+    x="player", y="per_100", color="type",
+    title="Rebounds per 100 possessions",
+)
+```
+
+- Run it exactly as sent, and write down the slope, the cross-validated R², and
+  what the chart shows before you change anything. An audit starts by reproducing
+  the numbers.
+
+---
+
+### 33. Audit the Join
+
+Use the habits from Part 1, Day 2: count rows, look for repeats, compare ids, and
+run an anti-join.
+
+```{python}
+# Rows and players after the join
+
+```
+
+```{python}
+# Players with more than one row, and rows whose combine id belongs to someone else
+
+```
+
+```{python}
+# Measured players the name join lost: no match on the name, but a wingspan under their id
+
+```
+
+- Players measured at two combines are copied, once for each combine (Charles
+  Bassey is one).
+- A name can belong to two men: Tyler Smith gets the wingspan of an earlier Tyler
+  Smith. Three more rows match a combine row with another id, and the file alone
+  cannot say whether those are the same person.
+- 39 measured players are missing because the two files spell their names
+  differently (Part 1, Day 2).
+
+---
+
+### 34. Audit the Chart
+
+```{python}
+# Is trb the sum of orb and drb?
+nba.select(largest_gap=(____).abs().max())
+```
+
+- The chart stacks `orb`, `drb`, and `trb`. Total rebounds already contain the
+  other two, so every bar is twice the real total (Part 1, Day 3). Charles Bassey,
+  measured at two combines, also appears in it twice.
+
+---
+
+### 35. Audit the Frame
+
+The report says "across the NBA". Who could have ended up in this data?
+
+```{python}
+# Players with statistics, and how many are in the joined data
+per100.select(
+    n_players=pl.len(),
+    in_joined_data=col("player_id").____(nba["player_id"].to_list()).sum(),
+)
+```
+
+- The NBA Draft Combine file is the frame. It measured 74% of players with 1,500
+  or more minutes and 53% of those with fewer than 500, and it misses many players
+  who came from abroad or went undrafted (Part 1, Day 2, item 27). The name join
+  then lost more. "Across the NBA" claims more than the frame can support.
+
+---
+
+### 36. Audit the Model
+
+```{python}
+# What does the model do without trb?
+features_no_trb = ____
+cross_val_score(
+    LinearRegression(),
+    model_data.select(features_no_trb).to_pandas(),
+    model_data["drb"].to_pandas(),
+    cv=KFold(5, shuffle=True, random_state=76),
+    scoring="r2",
+).mean().round(2)
+```
+
+- `trb` is `orb` plus `drb`. A model that knows `trb` and `orb` can compute `drb`
+  exactly, so the R² of 1.00 measures arithmetic, not prediction. This is a
+  different kind of leak from Day 2: the answer is *inside a feature*.
+- Ask of every feature: would I know this value before I knew the outcome? The box
+  score model on Day 2 used features from the same game too (item 22).
+
+---
+
+### 37. The Fixed Pipeline
+
+Rebuild it with the fixes from Part 1: one combine row per player, the first
+position listed, a join on the id the two files share, and checks after the join.
+
+```{python}
+# One combine row per player (his latest), with the first position listed
+wing_fixed = (
+    wing
+    .sort("combine_year")
+    .unique(____, maintain_order=True)
+    .with_columns(position=col("position").str.extract(r"^([A-Z]+)"))
+)
+assert wing_fixed["player_id"].is_unique().all()
+wing_fixed.height
+```
+
+```{python}
+# One row per player, joined on the id, checked
+nba_fixed = per100.join(wing_fixed.drop("player"), ____, how="inner")
+assert nba_fixed.height == nba_fixed["player_id"].n_unique()
+per100.height, nba_fixed.height
+```
+
+```{python}
+#| label: given-fixed-positions
+# Players by position in the fixed data
+nba_fixed["position"].value_counts().sort("position")
+```
+
+---
+
+### 38. Rerun the Numbers
+
+```{python}
+# The slope and correlation of defensive rebounds on wingspan advantage
+fit = LinearRegression().fit(
+    nba_fixed.select("wingspan_advantage").to_pandas(), nba_fixed["drb"].to_pandas()
+)
+round(fit.coef_[0], 3), round(nba_fixed.select(____).item(), 2)
+```
+
+```{python}
+# Within each position
+(
+    nba_fixed
+    .group_by(____)
+    .agg(
+        n_players=pl.len(),
+        mean_drb=col("drb").mean().round(1),
+        r=pl.corr("wingspan_advantage", "drb").round(2),
+    )
+    .sort(____)
+)
+```
+
+```{python}
+# The model without trb, on the fixed data: how much does wingspan advantage add?
+fixed_model_data = nba_fixed.drop_nulls(features_no_trb + ["drb"])
+
+def cv_r2(columns):
+    return cross_val_score(
+        LinearRegression(),
+        fixed_model_data.select(columns).to_pandas(),
+        fixed_model_data["drb"].to_pandas(),
+        cv=KFold(5, shuffle=True, random_state=76),
+        scoring="r2",
+    ).mean().round(2)
+
+pl.DataFrame({
+    "features": ["wingspan_advantage only", "height_wo_shoes, orb, blk", "all four"],
+    "cv_r2": [
+        cv_r2(["wingspan_advantage"]),
+        cv_r2(____),
+        cv_r2(features_no_trb),
+    ],
+})
+```
+
+```{python}
+#| label: given-corrected-chart
+# The corrected chart: stack only the parts that do not overlap
+px.bar(
+    nba_fixed.filter(col("player").is_in(bigs))
+    .unpivot(on=["orb", "drb"], index="player",
+             variable_name="type", value_name="per_100"),
+    x="player", y="per_100", color="type",
+    title="Offensive and defensive rebounds per 100 possessions, NBA 2025-26",
+)
+```
+
+- The relationship between wingspan advantage and defensive rebounds is weak
+  overall (a correlation of 0.11), and within positions it runs from slightly
+  negative for shooting guards to about 0.1 for power forwards. Centers rebound the
+  most, and big men have the largest wingspan advantage, which produces much of the
+  overall pattern.
+- The model explains about 40% of the variation, and wingspan advantage adds
+  nothing to it. On its own, wingspan advantage predicts no better than the mean.
+  The skill comes from height, offensive rebounds, and blocks, which says more
+  about playing near the basket than about wingspan.
+
+---
+
+### 39. Write the Claim the Data Supports
+
+A defensible version of the report names the data, the method, the size of the
+result, its uncertainty, and its limits. For example:
+
+> "Among NBA players with an NBA Draft Combine wingspan (363 of 582 players who
+> played in 2025-26; 74% of those with 1,500 or more minutes and 53% of those with
+> under 500), wingspan advantage was only weakly related to defensive rebounds per
+> 100 possessions (correlation about 0.11). Much of that relationship reflects
+> position: big men have the largest wingspan advantage and rebound the most. A
+> linear model using wingspan advantage, height, offensive rebounds, and blocks
+> explained about 40% of the variation in defensive rebounding in
+> cross-validation, and removing wingspan advantage from the model did not change
+> that. These results do not show that wingspan causes rebounding, and they may
+> not hold for players the combine did not measure, such as many who came from
+> abroad or went undrafted."
+
+What would you add? (An interval for the slope, using the bootstrap from Day 1,
+is a good start.)
+
+---
+
+### 40. Audit an AI-Written Pipeline
+
+You ask an AI assistant for code to join the per-100 and combine files. It
+returns this.
+
+```{python}
+#| label: given-ai-pipeline
+# Code from an AI assistant
+ai_joined = (
+    per100
+    .join(combine.drop_nulls(), on="player_id", how="inner")
+    .with_columns(wingspan_advantage=col("wingspan") - col("height_wo_shoes"))
+)
+ai_joined.height, round(ai_joined.select(pl.corr("wingspan_advantage", "drb")).item(), 2)
+```
+
+Before you accept it, audit it with the same four questions: the join, the shape,
+the frame, and the evaluation.
+
+```{python}
+# Which players and which combines made it into the AI's join?
+
+```
+
+```{python}
+#| deck: false
+# Which combines have no shoe heights at all?
+
+```
+
+```{python}
+# The fixed join, for comparison
+
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### Wrap-Up: The Four Thinking Styles
+
+| Thinking style | The question | Where we used it |
+|---|---|---|
+| Statistical | How much would this number change with different data? | Rates from few minutes (Part 1, Day 1), sampling distributions and intervals (Day 1), cross-validation folds (Day 2) |
+| Computational | What did the code actually do, step by step? | Nulls sorted first, `dropna()`, joins that copy rows, text that sorts wrong |
+| Systems | What upstream choice made this result possible? | Every failure: keys, row meanings, frames, and steps that learn from the test data |
+| Critical | What does this result not entitle us to claim? | Every critical thinking check |
+
+### Pilot Feedback
+
+This course is a pilot. Please answer in a sentence or two each:
+
+1. Which of the silent failures will you watch for first in your own work?
+2. Which critical thinking check changed how you read a result? Which one did not
+   land?
+3. Where was the pace too fast or too slow?
+4. What would you cut, and what would you add?

@@ -1,0 +1,208 @@
+/* Shared rules for both themes. Colors come from the :root variables that
+   theme/light.scss and theme/dark.scss define. */
+
+/* Type */
+h1, h2, h3, .navbar-title { letter-spacing: -0.005em; }
+h2 { font-size: 1.85rem; margin-top: 2.6rem; }
+h3 { font-size: 1.3rem; }
+.navbar-title { font-family: "Barlow Semi Condensed", "Barlow", sans-serif; font-weight: 700; }
+#quarto-header .navbar { border-bottom: 2px solid var(--line); }
+a { text-underline-offset: 0.18em; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 3px; }
+
+/* Tables read like a box score */
+table { font-variant-numeric: tabular-nums; }
+thead th { border-bottom: 2px solid var(--ink) !important; }
+
+/* Sticky section nav (built by theme/stickynav.html) */
+nav[data-sticky-nav] {
+  position: sticky; top: 0; z-index: 900;
+  display: flex; gap: 6px; flex-wrap: wrap;
+  background: var(--board);
+  margin: 0 -16px 1rem; padding: 8px 16px;
+  box-shadow: 0 1px 0 var(--line);
+}
+@media (max-width: 640px) {
+  nav[data-sticky-nav] { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  nav[data-sticky-nav]::-webkit-scrollbar { display: none; }
+}
+nav[data-sticky-nav] a {
+  flex: 0 0 auto; white-space: nowrap; padding: 4px 12px; border-radius: 999px;
+  font-family: "Barlow Semi Condensed", "Barlow", sans-serif; font-weight: 600; font-size: 0.95rem;
+  color: var(--ink); text-decoration: none; border: 1.5px solid var(--line);
+}
+nav[data-sticky-nav] a:hover { border-color: var(--blue); }
+nav[data-sticky-nav] a[aria-current="true"] { background: var(--blue); border-color: var(--blue); color: var(--board); }
+section[id] { scroll-margin-top: 72px; }
+
+/* ---------- In-browser pages (quarto-live) ---------- */
+/* quarto-live prints text output in a bare <pre>, and Bootstrap colors pre black
+   in both themes, which was unreadable on the chalkboard */
+.cell-output-pyodide pre { color: var(--ink); }
+
+/* ---------- Home page ---------- */
+/* width: 100% keeps main in its grid track: with auto margins alone it sizes to
+   its content, and the long pip line widened the whole page on a phone */
+.home main.content { width: 100%; max-width: 1180px; min-width: 0; margin-left: auto; margin-right: auto; padding: 0 16px; }
+.home main.content pre { overflow-x: auto; }
+.home main.content > section > p, .home main.content > section > ol { max-width: 46rem; }
+.home h1, .home h2, .home h3 { border-bottom: 0; }
+/* The hero carries the page title, so hide Quarto's generated title block */
+.home .quarto-title-block { display: none; }
+.home-hero {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 2.5rem; align-items: center; margin: 2rem 0 1rem;
+}
+@media (max-width: 960px) { .home-hero { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; } }
+.home-hero h1 {
+  font-size: clamp(2.6rem, 5.6vw, 4.3rem); line-height: 0.98; margin: 0 0 1rem;
+  font-weight: 700; letter-spacing: -0.015em;
+}
+.home-hero .lede { font-size: 1.15rem; max-width: 34em; color: var(--ink); }
+.home-hero .byline { color: var(--ink-soft); margin: 0.25rem 0 1.4rem; }
+.home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.btn-marker {
+  display: inline-block; padding: 0.6rem 1.1rem; border-radius: 10px;
+  font-family: "Barlow Semi Condensed", "Barlow", sans-serif; font-weight: 700; font-size: 1.05rem;
+  text-decoration: none; border: 2px solid var(--blue);
+}
+.btn-marker.primary { background: var(--blue); color: var(--board); }
+.btn-marker.secondary { color: var(--blue); background: transparent; }
+.btn-marker:hover { filter: brightness(1.08); }
+.home-hero .newcomer { margin: 1rem 0 0; color: var(--ink-soft); max-width: 34em; }
+
+/* The play diagram */
+.playbook { margin: 0; }
+.playbook svg { width: 100%; height: auto; display: block; }
+.playbook figcaption { color: var(--ink-soft); font-size: 0.95rem; margin-top: 0.4rem; }
+.court { fill: none; stroke: var(--line); stroke-width: 2; }
+.station circle { fill: var(--board); stroke: var(--ink); stroke-width: 2.5; }
+.station text.num { font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 17px; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+.hand { font-family: "Kalam", "Comic Neue", cursive; fill: var(--ink); font-size: 19px; }
+.hand.fail { fill: var(--red); font-weight: 700; font-size: 17px; }
+.hand.claim { fill: var(--green); font-weight: 700; }
+@media (max-width: 640px) { .hand { font-size: 23px; } .hand.fail { font-size: 21px; } }
+.pass { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-dasharray: 7 6; stroke-linecap: round; }
+.shot { fill: none; stroke: var(--green); stroke-width: 2.6; stroke-dasharray: 2 6; stroke-linecap: round; }
+.xmark path { stroke: var(--red); stroke-width: 4.5; stroke-linecap: round; fill: none; }
+.hoop { fill: none; stroke: var(--ink); stroke-width: 2.5; }
+.arrowhead { fill: var(--ink); }
+
+/* One orchestrated moment: the play unfolds, then the breaks appear */
+@media (prefers-reduced-motion: no-preference) {
+  .play-step { opacity: 0; animation: appear 0.35s ease-out forwards; animation-delay: calc(var(--i) * 0.22s); }
+  .play-break { opacity: 0; animation: appear 0.3s ease-out forwards; animation-delay: calc(2.1s + var(--i) * 0.18s); }
+  @keyframes appear { to { opacity: 1; } }
+}
+
+/* Schedule as a box score */
+.box-score { width: 100%; border-collapse: collapse; margin: 0.5rem 0 0; }
+.box-score th, .box-score td { padding: 0.55rem 0.7rem; vertical-align: top; border-bottom: 1px solid var(--line); text-align: left; }
+.box-score th { font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 1rem; }
+.box-score tr.day td {
+  background: var(--tint); font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 1.1rem;
+  border-bottom: 2px solid var(--ink);
+}
+.box-score td.num { font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 1.35rem; width: 2.5rem; }
+.box-score .breaks { color: var(--red); font-weight: 600; white-space: nowrap; }
+.box-score .reads { color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
+@media (max-width: 720px) {
+  .box-score thead { display: none; }
+  .box-score tr:not(.day) { display: grid; grid-template-columns: 2.5rem 1fr; border-bottom: 1px solid var(--line); padding: 0.4rem 0; }
+  .box-score tr:not(.day) td { border: 0; padding: 0.15rem 0.4rem; }
+  .box-score tr:not(.day) td.num { grid-row: span 4; }
+  .box-score tr.day td { display: block; }
+}
+
+/* Four thinking styles, each underlined in its own marker */
+.styles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.6rem 2.4rem; margin-top: 1rem; }
+@media (max-width: 720px) { .styles { grid-template-columns: 1fr; } }
+.styles h3 { margin: 0 0 0.15rem; font-size: 1.45rem; display: inline-block; position: relative; padding-bottom: 6px; }
+.styles h3 svg { position: absolute; left: -2px; right: -4px; bottom: -4px; width: calc(100% + 6px); height: 12px; }
+.styles h3 svg path { fill: none; stroke-width: 4; stroke-linecap: round; }
+.styles .q { font-weight: 600; margin: 0.4rem 0 0.25rem; }
+.styles .eg { color: var(--ink-soft); margin: 0; }
+.u-blue path { stroke: var(--blue); }
+.u-ink path { stroke: var(--ink); }
+.u-purple path { stroke: var(--purple); }
+.u-green path { stroke: var(--green); }
+
+.site-credits { margin-top: 3rem; padding-top: 1rem; border-top: 2px solid var(--line); color: var(--ink-soft); font-size: 0.95rem; }
+
+/* Quarto's title meta labels: sentence case instead of all caps */
+.quarto-title-meta-heading { text-transform: none; letter-spacing: 0; font-weight: 600; }
+
+/* ---------- Basketball primer (basketball.qmd) ---------- */
+/* Diagrams share one vocabulary: court lines in soft ink, the tint for an area,
+   blue for the offense and its rebounds, red for the defense and for what the file
+   does not say, green for points and what keeps going. Labels use the heading face
+   (Kalam stays on the home page). On a phone the SVG shrinks, so its text grows. */
+.primer .subtitle { font-size: 1.25rem; color: var(--ink-soft); }
+/* The description is for link previews; the subtitle already says it on the page */
+.primer #title-block-header .description { display: none; }
+.primer main.content { min-width: 0; }
+.dg { margin: 1.4rem 0 1.2rem; }
+.dg svg { display: block; width: 100%; height: auto; }
+.dg.narrow svg { max-width: 560px; }
+/* A to-scale half court is nearly square, so it gets a width cap like .narrow */
+.dg.halfcourt svg { max-width: 600px; }
+.dg figcaption { margin-top: 0.45rem; font-size: 0.95rem; color: var(--ink-soft); max-width: 46rem; }
+.dg text { font-family: "Barlow Semi Condensed", "Barlow", sans-serif; font-weight: 600; font-size: 18px; fill: var(--ink); }
+.dg text.soft { fill: var(--ink-soft); font-weight: 500; font-size: 15px; }
+.dg text.big { font-weight: 700; font-size: 30px; }
+.dg text.mid { text-anchor: middle; }
+.dg text.end { text-anchor: end; }
+.dg text.in { fill: var(--board); font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.dg text.blue { fill: var(--blue); }
+.dg text.red { fill: var(--red); }
+.dg text.green { fill: var(--green); }
+.dg .ln { fill: none; stroke: var(--ink-soft); stroke-width: 2; }
+.dg .rim { fill: none; stroke: var(--ink); stroke-width: 2.5; }
+.dg .tintf { fill: var(--tint); }
+.dg .boardf { fill: var(--board); }
+.dg .box { fill: var(--board); stroke: var(--ink); stroke-width: 2; }
+.dg .box.tint { fill: var(--tint); }
+.dg .box.green { stroke: var(--green); stroke-width: 2.5; }
+.dg .box.red { stroke: var(--red); stroke-width: 2.5; }
+.dg .ink { fill: none; stroke: var(--ink); stroke-width: 2; }
+.dg .dash { fill: none; stroke: var(--blue); stroke-width: 2.2; stroke-dasharray: 6 5; }
+.dg .dash.ink { stroke: var(--ink); }
+.dg .dash.green { stroke: var(--green); }
+.dg .thick-green { stroke: var(--green); stroke-width: 6; stroke-linecap: round; }
+.dg .fblue { fill: var(--blue); }
+.dg .fred { fill: var(--red); }
+.dg .fgreen { fill: var(--green); }
+.dg .fpurple { fill: var(--purple); }
+.dg .fline { fill: var(--line); }
+.dg .ah { fill: var(--ink); }
+/* A halo in the board color keeps a label readable where it crosses a court line */
+.dg text.halo { paint-order: stroke; stroke: var(--board); stroke-width: 6px; stroke-linejoin: round; }
+@media (max-width: 640px) {
+  .dg text { font-size: 28px; }
+  .dg text.soft { font-size: 23px; }
+  .dg text.big { font-size: 40px; }
+}
+/* The 640-wide diagrams (class wide) shrink the most, so their labels grow the most */
+@media (max-width: 640px) {
+  .dg.wide text { font-size: 34px; }
+  .dg.wide text.soft { font-size: 30px; }
+  .dg.wide text.big { font-size: 48px; }
+}
+
+/* One row of the data: the column, its value, and what it says */
+.onerow { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+.onerow th, .onerow td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+.onerow td:nth-child(2) { font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 1.15rem; white-space: nowrap; }
+@media (max-width: 640px) {
+  .onerow thead { display: none; }
+  .onerow tr { display: grid; grid-template-columns: auto 1fr; gap: 0 0.8rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+  .onerow td { border: 0; padding: 0.1rem 0; }
+  .onerow td:nth-child(3) { grid-column: 1 / -1; }
+}
+
+/* Glossary: term on the left, meaning on the right; stacked on a phone */
+.gloss > div { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0.2rem 1.2rem; padding: 0.55rem 0; border-bottom: 1px solid var(--line); }
+.gloss b { font-family: "Barlow Semi Condensed", sans-serif; font-weight: 700; font-size: 1.08rem; }
+@media (max-width: 640px) { .gloss > div { grid-template-columns: minmax(0, 1fr); } }
+.primer table.pos { width: auto; display: block; max-width: 100%; overflow-x: auto; }
+.primer table.pos td, .primer table.pos th { padding: 0.35rem 0.9rem 0.35rem 0; }

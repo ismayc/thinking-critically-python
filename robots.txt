@@ -1,0 +1,1 @@
+Sitemap: https://chesterismay.com/thinking-critically-python/sitemap.xml

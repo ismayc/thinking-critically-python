@@ -1,0 +1,1445 @@
+---
+title: "Thinking Critically with Data in Python"
+subtitle: "Part 1 Walkthrough"
+author: "Dr. Chester Ismay"
+format: html
+jupyter: python3
+---
+
+# Part 1: Getting to a Result You Can Trust
+
+## Day 1: Four Ways to Think, and the polars Toolkit
+
+### 1. Setting Up Your Environment
+
+::: {.local-only}
+- To skip installing anything, use the in-browser pages under "Run in your
+  browser" on the course site. They run the same code.
+- You need Python 3.11 or later and the packages below. If you use
+  [uv](https://docs.astral.sh/uv/), run `uv sync` from a copy of the course
+  repository instead.
+- Work in Positron, VS Code, or RStudio, any of which can run the code chunks in
+  this file.
+:::
+
+- The basketball data comes from the
+  [nba-season-data](https://github.com/ismayc/nba-season-data) repository on GitHub,
+  so you need an internet connection to load it.
+
+::: {.local-only}
+```{python}
+#| label: given-install
+#| eval: false
+# Run this in a terminal, not in Python:
+# pip install "moderndive==0.3.0" "polars>=1.0,<2" pandas pyarrow plotly plotnine scikit-learn jupyter
+```
+:::
+
+---
+
+### 2. Loading Packages and the NBA Data
+
+```{python}
+# Load polars, the moderndive companion package, and plotly
+
+```
+
+The data is statistics for every NBA player in the 2025-26 regular season, from
+NBA.com by way of the nba-season-data repository. One file has per-100-possession
+statistics, and a second has shooting statistics for the same players.
+
+```{python}
+#| label: given-data-url
+# Where the nba-season-data repository keeps its data files
+data = "https://raw.githubusercontent.com/ismayc/nba-season-data/main/data/"
+```
+
+```{python}
+# Read the per-100-possession statistics and the shooting statistics
+
+```
+
+```{python}
+# Count the missing values in each column
+
+```
+
+```{python}
+# Look at the first few rows
+
+```
+
+- Both files read on the first try, and `null_count()` finds no missing value in
+  any column of `per100`. Hold on to that zero: item 5 shows what it can hide.
+- `pts` is points scored per 100 possessions that the player was on the court.
+  `poss` is NBA.com's count of those possessions.
+
+---
+
+### 3. One Result: Who Scores the Most per 100 Possessions?
+
+We will look at one result in four different ways. Here is the result.
+
+```{python}
+# Players with the most points per 100 possessions, largest first
+top_scorers = (
+    per100
+    .sort("pts", ____)
+    .select("player", "g", "mp", "pts")
+    .head(6)
+)
+top_scorers
+```
+
+It is tempting to read the top of this table as "the best scorers in the NBA."
+Before we say that, we will ask four different kinds of questions about it. Each
+kind of question is a **thinking style**.
+
+---
+
+### 4. Statistical Thinking: How Much Would This Number Change?
+
+A rate from a few minutes of play rests on a few possessions. One more basket
+moves it a lot.
+
+```{python}
+#| label: given-minutes-spread
+# Spread of points per 100 possessions, by how many minutes a player played
+(
+    per100
+    .with_columns(
+        minutes=pl.when(col("mp") < 100).then(pl.lit("1: under 100"))
+        .when(col("mp") < 500).then(pl.lit("2: 100 to 499"))
+        .when(col("mp") < 1500).then(pl.lit("3: 500 to 1,499"))
+        .otherwise(pl.lit("4: 1,500 or more"))
+    )
+    .group_by("minutes")
+    .agg(
+        n_rows=pl.len(),
+        lowest=col("pts").min(),
+        highest=col("pts").max(),
+        sd=col("pts").std().round(1),
+    )
+    .sort("minutes")
+)
+```
+
+- The fewer minutes behind a rate, the wider its spread. The highest and the
+  lowest rates both come from players with fewer than 100 minutes.
+- **Statistical thinking** asks how much a number would change with different
+  data, and does not treat the single value as the whole story.
+
+---
+
+### 5. Computational Thinking: What Did the Code Actually Do?
+
+The code did not complain about anything. But what did it sort, and what does a
+value in this table mean?
+
+```{python}
+# How many rows, and how many different players?
+
+```
+
+```{python}
+# Players whose free throw percentage is 0.0, most minutes first
+
+```
+
+```{python}
+# Mean free throw percentage, with and without the zeros
+
+```
+
+- There is one row per player: as many rows as player ids. That is a check we ran,
+  not something to assume about the next file.
+- No value is missing, yet 20 players show a free throw percentage of 0.0. A 0.0
+  cannot tell "missed every free throw" from "never took one". A player with no
+  attempts has a percentage of 0 divided by 0, which has no value, and this file
+  writes 0.0 in its place. The file alone cannot say which players are which.
+- The mean counts every zero as a player who missed them all, and it moves when we
+  leave the zeros out.
+- **Computational thinking** asks what the code did step by step, including what
+  it did silently, and what each stored value stands for.
+
+---
+
+### 6. Systems Thinking: What Upstream Choice Made This Possible?
+
+The table depends on choices made before we wrote any code:
+
+- **What a row is:** one player's whole regular season, under one team, even for a
+  player who was traded during the season.
+- **Which rate was computed:** points per 100 of the player's own possessions, as
+  NBA.com counts them, and not points per game.
+- **Which players were kept:** everyone who played, with no minimum. A player with
+  12 minutes sits in the same table as one with 2,953.
+- **Which season:** 2025-26, regular season only.
+
+```{python}
+#| label: given-team-minutes
+# Minutes summed by team, against 82 games of 48 minutes for 5 players
+(
+    per100
+    .group_by("team")
+    .agg(n_players=pl.len(), minutes=col("mp").sum())
+    .sort("minutes")
+    .with_columns(full_season=pl.lit(82 * 48 * 5))
+)
+```
+
+- Every team played 82 games, so every team had about the same minutes to give
+  out. Yet the team totals run from 17,658 to 22,242. The file puts a traded
+  player's whole season under one team (the team he ended the season with), so a
+  team that traded players away looks short of minutes, and a team that traded for
+  them looks long.
+- That is a fact about how this file was built, not a rule we can count on in the
+  next file. Another source might give a traded player one row per team.
+- **Systems thinking** asks where in the pipeline a result came from, and which
+  upstream choice made it possible. Each of the later days breaks this
+  pipeline at one of those choices.
+
+---
+
+### 7. Critical Thinking: What Does This Not Entitle Us to Claim?
+
+Here is a version of the table we can defend better: one row per player, checked,
+and at least 1,000 minutes.
+
+```{python}
+# Check that each player has one row, then keep players with at least 1,000 minutes
+assert per100["player_id"].is_unique().all()
+(
+    per100
+    .filter(____)
+    .sort("pts", descending=True)
+    .select("player", "g", "mp", "pts")
+    .head(5)
+)
+```
+
+Even this table does **not** entitle us to say:
+
+- that these are the best scorers (a rate per 100 possessions says nothing about
+  how many possessions a player gets, or how hard his shots are);
+- that 1,000 minutes is the right cutoff (a different cutoff gives a different
+  list, and we chose this one);
+- that the ranking would hold next season.
+
+- **Critical thinking** comes *after* a result is produced, and asks what the
+  result does not entitle us to claim.
+
+---
+
+### 8. The Pipeline Map
+
+Every result in this course comes from one pipeline:
+
+**import → join → reshape → plot → sample → estimate → model → evaluate**
+
+| Day | Where the pipeline breaks |
+|---|---|
+| Part 1, Day 2 | **join**: a key that does not match, and players listed more than once |
+| Part 1, Day 3 | **reshape, plot**: the data shape blocks the plot we need |
+| Part 2, Day 1 | **sample, estimate**: the sampling frame leaves a group out |
+| Part 2, Day 2 | **model, evaluate**: preprocessing before the split leaks |
+| Part 2, Day 3 | all of them: audit a full pipeline |
+
+Each day the code runs and the result looks fine. Our job is to find what
+went wrong, and to name the thinking style that catches it.
+
+---
+
+### 9. From pandas to polars: Reading and Looking at Data
+
+The book and this course use **polars**. If you know pandas, most of what you know
+carries over. Two differences matter most:
+
+- polars has no row index. Rows are just rows.
+- polars works with **expressions** such as `col("pts").mean()`. You build an
+  expression, and polars runs it inside a verb like `select`, `filter`, or `agg`.
+
+```{python}
+#| label: given-pandas-convert
+# pandas: a pandas copy of the same data, for the side-by-side comparisons
+import pandas as pd
+per100_pd = per100.to_pandas()
+shooting_pd = shooting.to_pandas()
+per100_pd.shape
+```
+
+```{python}
+#| label: given-pandas-look
+# pandas: column names and types
+per100_pd.dtypes.head()
+```
+
+```{python}
+# polars: column names and types
+
+```
+
+```{python}
+#| label: given-glimpse
+# polars: a compact view of every column
+per100.glimpse()
+```
+
+- Here pandas and polars agree on every number type: games played (`g`) is an
+  integer in both. They agree because `per100` has no missing values. Day 3 (item 29) reads a
+  file where the two disagree.
+
+---
+
+### Critical Thinking Check: Would You Accept This from a Machine?
+
+You ask an AI assistant who the most accurate 3-point shooter in the NBA was in
+2025-26. It returns this pandas code and the answer "Four players made every
+3-pointer they took, and Mark Williams did it over 60 games."
+
+```{python}
+#| label: given-ai-code
+# pandas code from an AI assistant
+ai_answer = (
+    shooting_pd
+    .dropna()
+    .sort_values("3pt_percent", ascending=False)
+    [["player", "fga", "3pt_percent"]]
+)
+ai_answer.head()
+```
+
+Before you accept it, write the same ranking yourself in polars and compare.
+
+```{python}
+# Your polars version, with missing values sorted last (ties broken by attempts)
+(
+    shooting
+    .sort("3pt_percent", "fga", descending=True, ____)
+    .select("player", "fga", "3pt_percent")
+    .head()
+)
+```
+
+```{python}
+#| label: given-ai-count
+# How many rows did .dropna() remove?
+shooting.height - ai_answer.shape[0]
+```
+
+```{python}
+#| label: given-ai-who
+# Who were they?
+dropped_by_ai = shooting.filter(pl.any_horizontal(pl.all().is_null()))
+dropped_by_ai.select(
+    n_rows=pl.len(),
+    no_3pt_percent=col("3pt_percent").is_null().sum(),
+    no_2pt_percent=col("2pt_percent").is_null().sum(),
+    most_fga=col("fga").max(),
+)
+```
+
+```{python}
+#| label: given-ai-perfect
+# The players at 100%, with about how many 3-pointers each took
+(
+    shooting
+    .filter(col("3pt_percent") == 1)
+    .select("player", "g", "fga", "3pt_rate", threes=(col("fga") * col("3pt_rate")).round())
+    .sort("player")
+)
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### 10. Choosing Columns and Rows: `select` and `filter`
+
+```{python}
+#| label: given-pandas-select-filter
+# pandas: players with at least 2,000 minutes, with three columns
+per100_pd.loc[per100_pd["mp"] >= 2000, ["player", "mp", "pts"]].head()
+```
+
+```{python}
+# polars: players with at least 2,000 minutes, with three columns
+(
+    per100
+    .____(col("mp") >= 2000)
+    .____("player", "mp", "pts")
+    .head()
+)
+```
+
+```{python}
+#| label: given-pandas-filter-and
+# pandas: rows with at least 30 points per 100 and at least 1,000 minutes
+per100_pd[(per100_pd["pts"] >= 30) & (per100_pd["mp"] >= 1000)].shape
+```
+
+```{python}
+# polars: rows with at least 30 points per 100 and at least 1,000 minutes
+per100.filter(____).shape
+```
+
+- In polars, `filter` with several conditions separated by commas keeps rows where
+  all of them are true.
+
+---
+
+### 11. Creating Columns: `with_columns`
+
+```{python}
+#| label: given-pandas-assign
+# pandas: minutes per game, as a new column
+per100_pd.assign(mpg=per100_pd["mp"] / per100_pd["g"])[["player", "mp", "g", "mpg"]].head()
+```
+
+```{python}
+# polars: minutes per game, as a new column
+(
+    per100
+    .____(mpg=col("mp") / col("g"))
+    .select("player", "mp", "g", "mpg")
+    .head()
+)
+```
+
+- `with_columns` adds a column, or replaces one with the same name, and returns a
+  new data frame: `per100` itself does not change. pandas does the same with
+  `assign`.
+
+---
+
+### 12. Grouped Summaries: `group_by` and `agg`
+
+```{python}
+#| label: given-pandas-groupby
+# pandas: rows and mean field goal attempts, for a 3-point percentage of 35% or more versus less
+shooting_pd.groupby(shooting_pd["3pt_percent"] >= 0.35).agg(
+    n_rows=("fga", "size"),
+    mean_fga=("fga", "mean"),
+)
+```
+
+```{python}
+# polars: the same summary
+(
+    shooting
+    .with_columns(good_from_3=col("3pt_percent") >= 0.35)
+    .____("good_from_3")
+    .____(n_rows=pl.len(), mean_fga=col("fga").mean())
+    .sort("good_from_3")
+)
+```
+
+- The two results differ by 35 rows, the players with no 3-point attempt. pandas
+  compares a missing 3-point percentage with 0.35, gets `False`, and puts those
+  players in the `False` group, next to players who shot threes badly. polars keeps
+  the comparison missing and gives those players their own `null` group.
+- pandas returns the groups sorted and as the index. polars returns them as an
+  ordinary column, in no fixed order, so add `.sort()` when the order matters.
+
+---
+
+### 13. Your Turn: Sorting and Method Chaining
+
+The pandas chain below is given. Write the polars version yourself, one step per
+line, with the tools from items 10 to 12 and `sort`.
+
+```{python}
+#| label: given-pandas-chain
+# pandas: the five players with the most blocks per 100, among those with 1,000+ minutes
+(
+    per100_pd[per100_pd["mp"] >= 1000]
+    .sort_values("blk", ascending=False)
+    [["player", "mp", "blk"]]
+    .head(5)
+)
+```
+
+```{python}
+# polars: the five players with the most blocks per 100, among those with 1,000+ minutes
+(
+    per100
+    .filter(col("mp") >= 1000)
+    .sort("blk", ____)
+    .select("player", "mp", "blk")
+    .head(5)
+)
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### 14. Joining Tables
+
+The shooting file from item 2 has a row for each player too. Both files carry a
+`player_id`, NBA.com's number for each player, so we join on it.
+
+```{python}
+#| label: given-pandas-merge
+# pandas: add each player's shooting statistics to his per-100 row
+per100_pd.merge(shooting_pd, on="player_id", how="inner").shape
+```
+
+```{python}
+# polars: the same join
+per100_shooting = per100.join(shooting, ____, suffix="_shooting")
+per100_shooting.shape
+```
+
+```{python}
+# Count rows before and after the join
+
+```
+
+```{python}
+# Rows where the two files disagree on the name, the team, or the games played
+
+```
+
+- Both tables have 582 rows, one per player, and so does the join. The two files
+  agree on every name, team, and game count, because both were built from the same
+  NBA.com tables.
+- Columns that are in both tables come back twice, the second copy with the
+  `suffix`. Comparing the two copies is a quick check that a join matched the rows
+  we meant.
+- This join is clean. Day 2 joins a file from another source, and that join is
+  not.
+
+---
+
+### 15. Moving Between polars and pandas
+
+```{python}
+#| label: given-pandas-roundtrip
+# pandas data frame back to polars
+pl.from_pandas(per100_pd).shape
+```
+
+- Use `.to_pandas()` when a library needs pandas, and `pl.from_pandas()` to come
+  back.
+
+---
+
+### 16. First Plots with plotly
+
+```{python}
+# Points per 100 possessions against minutes played
+
+```
+
+```{python}
+#| label: given-histogram-500
+# Histogram of points per 100, for players with at least 500 minutes
+px.histogram(
+    per100.filter(col("mp") >= 500),
+    x="pts",
+    nbins=40,
+    title="Points per 100 possessions, players with 500+ minutes, NBA 2025-26",
+)
+```
+
+- The scatterplot is the statistical thinking of item 4 in one picture: the points
+  fan out on the left, where the minutes are few, and settle down on the right.
+- The histogram uses a 500-minute cutoff. That is an upstream choice too, and it
+  belongs in the title.
+
+---
+
+### 17. The Same Plot with plotnine
+
+```{python}
+#| label: given-plotnine-histogram
+# plotnine follows the grammar of graphics, like ggplot2 in R
+from plotnine import ggplot, aes, geom_histogram, labs
+
+(
+    ggplot(shooting, aes(x="3pt_percent"))
+    + geom_histogram(bins=40)
+    + labs(
+        x="3-point percentage",
+        title="3-point percentage, all players, NBA 2025-26",
+    )
+)
+```
+
+- plotnine warns that it removed 35 rows with non-finite values. Those are the
+  players with no 3-point attempt. This warning is one of the few places so far
+  where a tool told us that it left rows out.
+- The bars at 0 and at 1 hold players with few threes behind their percentage,
+  the same small-sample spread as item 4.
+
+---
+
+### Day 1 Review Questions
+
+**(1.1)** In polars, which code keeps the rows with at least 1,000 minutes *and* at
+least 30 points per 100 possessions?
+
+A. `per100.filter(col("mp") >= 1000 or col("pts") >= 30)` \
+B. `per100.filter(col("mp") >= 1000, col("pts") >= 30)` \
+C. `per100.select(col("mp") >= 1000, col("pts") >= 30)` \
+D. `per100[per100["mp"] >= 1000][per100["pts"] >= 30]`
+
+---
+
+**(1.2)** In polars, `shooting.sort("3pt_percent", descending=True)` sorts a column
+that has missing values. Where do the rows with missing values end up?
+
+A. At the bottom. \
+B. At the top. \
+C. Nowhere. polars drops it. \
+D. polars raises an error.
+
+---
+
+**(1.3)** A player scored 48.0 points per 100 possessions in 12 minutes of play.
+What does that most likely tell you?
+
+A. He is the best scorer in the league. \
+B. The data has an error. \
+C. A rate from a few possessions can be very high or very low by chance. \
+D. Points per 100 possessions is the wrong statistic.
+
+---
+
+**(1.4)** Which question is an example of **systems thinking**?
+
+A. How much would this rate change with another 100 minutes of play? \
+B. What did `.dropna()` remove? \
+C. What upstream choice (a traded player filed under one team, a zero written for
+no attempts) made this result possible? \
+D. Does this table entitle us to say who the best scorer is?
+
+---
+
+## Day 2: The Join That Drops and Copies Rows
+
+### 18. The Question: Do Players with Longer Wingspans Block More Shots?
+
+A player's wingspan is the distance from fingertip to fingertip with arms spread.
+A third file has the measurements from every NBA Draft Combine, by way of the
+nba-season-data repository.
+
+```{python}
+# Load the NBA Draft Combine measurements
+combine = pl.read_csv(data + ____)
+combine.shape
+```
+
+```{python}
+# Look at a few rows
+
+```
+
+```{python}
+# Keep the rows with a wingspan, and compute the wingspan advantage
+
+```
+
+- A row is one player at one combine, measured before his draft. A player who went
+  to two combines has two rows. `combine_year` names the season that follows the
+  combine.
+- Heights, wingspan, and standing reach are in inches. `wingspan_advantage` is
+  wingspan minus height without shoes; we computed it, and the file does not have
+  it.
+- Some players went to a combine and were never measured, so they have no
+  wingspan.
+
+---
+
+### 19. Two Keys, Two Answers
+
+Both files have a `player` column and a `player_id` column. Join on each.
+
+```{python}
+# Join per-100 statistics to the wingspans on the name, then on the player id
+by_name = per100.join(wingspan, ____, how="inner")
+by_id = per100.join(wingspan, ____, how="inner")
+by_name.height, by_id.height
+```
+
+- Both joins ran, and neither gave an error or a warning. They disagree: 351 rows
+  on the name, 391 on the id.
+- Neither number is checked yet. A join that runs is not a join that is right.
+
+---
+
+### 20. An Answer That Looks Finished
+
+You ask an AI assistant to finish the analysis. It returns this code and one
+sentence: "Across 351 NBA players in 2025-26, a bigger wingspan advantage went
+with more blocks per 100 possessions (r = 0.18)."
+
+```{python}
+#| label: given-ai-blocks
+# Code from an AI assistant
+blocks = per100.join(wingspan, on="player", how="inner")
+blocks.height, round(blocks.select(pl.corr("wingspan_advantage", "blk")).item(), 2)
+```
+
+Plot it yourself before you decide anything.
+
+```{python}
+# One point per row
+
+```
+
+- The code ran, the plot looks reasonable, and the AI's sentence matches the
+  output: 351 and 0.18. It is tempting to accept the sentence and stop here.
+- Before you go on, write down one thing you would check before you repeat
+  that sentence to anyone.
+
+---
+
+### 21. Count the Rows
+
+The first habit of systems thinking: count the rows before and after every join.
+
+```{python}
+# Rows in each table, and in the join
+
+```
+
+```{python}
+# How many different players are in the join?
+
+```
+
+- The join has 351 rows for 327 players. Some players are in it more than once.
+- So the AI's sentence in item 20 was wrong before it said anything about wingspan:
+  351 is a count of rows, not of players.
+
+---
+
+### 22. Players Listed More Than Once
+
+```{python}
+# Players with more than one row in the join
+
+```
+
+```{python}
+# Two of them
+
+```
+
+- Charles Bassey went to two combines and was measured at both, so he has two rows
+  with two different wingspans. The correlation counts him twice.
+- Tyler Smith matched two different men. The second `player_id` (from the combine
+  file) belongs to an earlier player with the same name. A name is not a person.
+- The fix: keep one combine row per player (his latest), and join on the id that
+  the two files share.
+
+```{python}
+# One combine row per player (his latest), then join on the id the two files share
+wingspan_one = wingspan.sort("combine_year").unique(____, maintain_order=True)
+blocks = per100.join(wingspan_one.drop("player"), on="player_id", how="inner")
+assert blocks.height == blocks["player_id"].n_unique()
+blocks.height
+```
+
+---
+
+### 23. Find What Dropped with an Anti-Join
+
+The name join can also lose players. An anti-join keeps the rows with **no** match.
+
+```{python}
+# Players with per-100 statistics and no wingspan under the same name
+no_name_match = per100.join(wingspan, on="player", ____)
+no_name_match.height
+```
+
+```{python}
+# Which of them do have a wingspan, under their player id?
+
+```
+
+```{python}
+# A few of them, spelled the per-100 way and the combine way
+
+```
+
+- Most players with no match were never measured at a combine. Many came to the
+  NBA from abroad, or skipped the combine. For them, no wingspan is correct.
+- 39 were measured, and the two files spell their names differently: an accent in
+  one and not the other, "Jr." on one side only, a curly apostrophe against a
+  straight one, a nickname, or the family name first.
+- The other direction is expected: most combine rows belong to players who did not
+  play in 2025-26.
+
+---
+
+### 24. Fix the Spelling, and Find Its Limits
+
+When two files share no id, the usual fix is a matching key: no accents, no
+suffixes such as "Jr." or "III", no punctuation, and all lowercase. Build one, and
+see how far it gets.
+
+```{python}
+# A function that turns a name column into a matching key
+import unicodedata
+
+def strip_accents(text):
+    # "Dončić" becomes "Doncic"
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+
+def name_key(name):
+    return (
+        name
+        .map_elements(strip_accents, return_dtype=pl.String)
+        .str.replace_all(r"\b(Jr|Sr|II|III|IV)\b\.?", "")
+        .str.replace_all(r"[^A-Za-z ]", "")
+        .str.to_lowercase()
+        .str.strip_chars()
+    )
+
+per100 = per100.with_columns(key=____)
+wingspan = wingspan.with_columns(key=____)
+per100.filter(col("player") == "Egor Dëmin").select("player", "key")
+```
+
+```{python}
+# How many of the 39 differently spelled players does the key fix?
+
+```
+
+```{python}
+# The ones the key does not fix
+
+```
+
+```{python}
+# Join on the key: rows, and different players
+
+```
+
+- The key fixes 28 of the 39: accents, suffixes, and punctuation. It misses 11:
+  nicknames ("Bam" and "Edrice" Adebayo), short forms ("Mo" and "Mohamed" Bamba),
+  and names in a different order ("Yang Hansen" and "Hansen Yang").
+- The key join has more rows than players again (384 for 357), so it copies rows,
+  and item 26 finds a worse problem in it.
+- When two files share an id, join on the id. A cleaned name is the fallback when
+  they do not, and it needs its own checks.
+
+---
+
+### 25. Make the Silence Loud
+
+Counting rows and running an anti-join after every join is easy to forget. Put
+both in a function.
+
+```{python}
+# Report what an inner join keeps and drops
+def check_join(left, right, **join_args):
+    joined = left.join(right, ____, **join_args)
+    dropped = left.join(right, ____, **join_args)
+    print(f"{left.height:,} rows on the left, {joined.height:,} after the join, "
+          f"{dropped.height:,} with no match")
+    return dropped
+```
+
+```{python}
+# The AI's join, on the name
+
+```
+
+```{python}
+# On the id, with every combine row
+
+```
+
+```{python}
+# On the id, with one combine row per player
+
+```
+
+- A join can keep too few rows (no match) or make too many (several matches). The
+  function shows both. Add the "after the join" count to the "no match" count: if
+  the sum is more than the left count, the join copied rows.
+- Only the last join adds up: 363 plus 219 is 582.
+
+---
+
+### 26. Your Turn: Who Did the Key Match?
+
+In item 24, the key join gave Jabari Smith Jr. a wingspan. The id join in item 22
+did not. Find out why, and write a check that catches it.
+
+```{python}
+# Jabari Smith Jr. in the key join, and in the id join
+
+```
+
+```{python}
+# Every row of the combine file with this name
+
+```
+
+```{python}
+# A check for any join on a name: the ids on the two sides must agree
+wrong_person = by_key.filter(____)
+wrong_person.select("player", "player_combine", "player_id", "player_id_combine").sort("player")
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### 27. Who Is Missing the Other Way?
+
+Item 23 asked which players with statistics the name join lost. Now ask which
+players with statistics have no wingspan at all.
+
+```{python}
+# Players with per-100 statistics but no wingspan measurement
+per100 = per100.with_columns(
+    has_wingspan=col("player_id").____(wingspan_one["player_id"].to_list())
+)
+per100.select(
+    n_players=pl.len(),
+    no_wingspan=(~col("has_wingspan")).sum(),
+)
+```
+
+```{python}
+# Share of players with a wingspan measurement, by minutes played
+(
+    per100
+    .with_columns(
+        minutes=pl.when(col("mp") < 500).then(pl.lit("1: under 500"))
+        .when(col("mp") < 1500).then(pl.lit("2: 500 to 1,499"))
+        .otherwise(pl.lit("3: 1,500 or more"))
+    )
+    .group_by("minutes")
+    .agg(n_players=pl.len(), share_with_wingspan=____.round(2))
+    .sort("minutes")
+)
+```
+
+- Regulars are measured more often than the rest: 74% of players with 1,500 or
+  more minutes, against 53% of those with fewer than 500.
+- The gap is not only about minutes. The combine measures players before the
+  draft, so it misses players who came from abroad or went undrafted, however much
+  they play. Any result built on this join describes the measured players, not the
+  league.
+
+---
+
+### 28. The Answer Again
+
+```{python}
+# The correlation from item 20, the corrected join, and players with 500+ minutes
+first_try = per100.join(wingspan.drop("key"), on="player", how="inner")
+pl.DataFrame({
+    "first_try": [first_try.select(pl.corr("wingspan_advantage", "blk")).item()],
+    "corrected": [blocks.select(pl.corr("wingspan_advantage", "blk")).item()],
+    "regulars": [blocks.filter(____).select(pl.corr("wingspan_advantage", "blk")).item()],
+}).select(pl.all().round(2))
+```
+
+- The correlation moved a little, from 0.18 to 0.22. What changed more is what it
+  describes: each player once, under his own measurements, the players whose names
+  were spelled differently, and a clear statement of who has no measurement.
+- A result can survive a fix and still need a new sentence to describe it.
+
+---
+
+### Day 2 Review Questions
+
+**(2.1)** You join `per100` to `wingspan` on `player` and get 351 rows, then on
+`player_id` and get 391. What does polars say about the difference?
+
+A. It raises an error. \
+B. It prints a warning that the keys disagree. \
+C. Nothing. It returns whatever matches. \
+D. It falls back to matching on the row number.
+
+---
+
+**(2.2)** Which join keeps only the rows of the left table that have **no** match
+in the right table?
+
+A. `how="inner"` \
+B. `how="left"` \
+C. `how="anti"` \
+D. `how="full"`
+
+---
+
+**(2.3)** A key value appears 3 times in one table and 3 times in the other. How
+many rows does it get when you join the two tables on that key?
+
+A. 1 \
+B. 3 \
+C. 6 \
+D. 9
+
+---
+
+### Critical Thinking Check: What Else Explains It?
+
+Item 28 found a positive correlation between wingspan advantage and blocks. What
+else could explain it?
+
+```{python}
+#| label: given-first-position
+# Position at the combine, as drafted: the first one listed ("PF-C" becomes "PF")
+blocks = blocks.with_columns(position=col("position").str.extract(r"^([A-Z]+)"))
+blocks["position"].value_counts().sort("position")
+```
+
+```{python}
+# Wingspan advantage and blocks, by position
+(
+    blocks
+    .group_by(____)
+    .agg(
+        n_players=pl.len(),
+        mean_wingspan_advantage=col("wingspan_advantage").mean().round(1),
+        mean_blk=col("blk").mean().round(2),
+    )
+    .sort("mean_blk", ____)
+)
+```
+
+```{python}
+# The correlation within each position
+(
+    blocks
+    .group_by("position")
+    .agg(r=____.round(2), n_players=pl.len())
+    .sort("position")
+)
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+## Day 3: The Shape That Blocks the Plot, and Shares That Overlap
+
+### 29. Importing a CSV File, Revisited
+
+In Day 2 we read the combine file with `pl.read_csv` and no extra arguments. Read it
+with pandas too, and compare the type each one gives the shoe height.
+
+```{python}
+#| label: given-pandas-read-csv
+# pandas: read the combine file with no extra arguments
+combine_pd = pd.read_csv(data + "combine/anthro.csv")
+combine_pd["height_w_shoes"].dtype
+```
+
+```{python}
+# polars: the same file, read the same way in Day 2
+
+```
+
+```{python}
+# polars: look at every row before choosing each column's type
+combine_all = pl.read_csv(data + "combine/anthro.csv", ____)
+combine_all.schema["height_w_shoes"], combine_all["height_w_shoes"].null_count()
+```
+
+```{python}
+# Where is the first shoe height, and which combines are in the first 100 rows?
+
+```
+
+- pandas reads every row before it picks a type, and it found numbers. polars, by
+  default, picks each type from the first 100 rows. In this file those rows are the
+  earliest combines, which recorded no shoe height, so polars saw only empty cells
+  and chose text. Neither tool said anything.
+- `infer_schema_length=None` makes polars read every row first. It is slower on a
+  big file, and it gets the type right here.
+
+```{python}
+# The shooting table from Day 1, one row per player
+
+```
+
+---
+
+### 30. What Makes Data Tidy
+
+Tidy data follows three rules:
+
+1. Each variable is a column.
+2. Each observation is a row.
+3. Each value is a cell.
+
+```{python}
+# The column names
+
+```
+
+- `2pt_percent` and `3pt_percent` hold the same kind of value (the share of shots
+  made) for two kinds of shot. The shot type is a variable, but it is stored in
+  the column *names*. This shape is called **wide**.
+
+---
+
+### 31. The Plot We Need
+
+We want a bar chart that compares 2-point and 3-point make percentage for five
+players: player on the x-axis, percentage on the y-axis, and one color per shot
+type.
+
+```{python}
+# Five players, one row each
+
+```
+
+- There is no shot-type column to map to color, and no single percentage column
+  to put on the y-axis. The wide shape blocks the plot. This failure is loud: we
+  cannot even write the plotting code. The next four are not.
+
+---
+
+### 32. From Wide to Long with `unpivot`
+
+```{python}
+#| label: given-pandas-melt
+# pandas: melt does the same job
+five.to_pandas().melt(
+    id_vars="player",
+    value_vars=["2pt_percent", "3pt_percent"],
+    var_name="stat",
+    value_name="percent",
+)
+```
+
+```{python}
+# polars: keep player fixed, and stack the two percentage columns
+five_long = five.unpivot(
+    on=["2pt_percent", "3pt_percent"],
+    ____,
+    variable_name="stat",
+    value_name="percent",
+).with_columns(shot_type=col("stat").str.replace("_percent", ""))
+five_long
+```
+
+- `on` names the columns to stack. `index` names the column that stays put.
+  `variable_name` names the new column that holds the old column names, and
+  `value_name` names the new column that holds the values.
+- Five players times two shot types is 10 rows.
+
+---
+
+### 33. The Plot, at Last
+
+```{python}
+# One bar per shot type, side by side, for each player
+
+```
+
+- Every role in the chart now has its own column: `player` on the x-axis,
+  `percent` on the y-axis, and `shot_type` as the color. `barmode="group"` puts the
+  two bars side by side instead of stacking them.
+
+---
+
+### 34. Silent Failure 1: Forget `index` and `on`
+
+```{python}
+# Unpivot the whole shooting table, with no index and no on
+
+```
+
+```{python}
+# Look at the first rows and the types
+
+```
+
+- No error. polars stacked *every* column, including `player`. The names became
+  values, and every number became text so that it could share a column with the
+  names.
+
+```{python}
+# A first fix: stack every column except player
+
+```
+
+- Still text, and still no error. `player_id` and `team` are not measurements
+  either, and `team` holds text, so the numbers had to become text again to share
+  a column with it.
+- A row count catches both. 582 players times the 7 numeric columns is 4,074 rows.
+
+```{python}
+# The intended reshape: name the id columns, stack the rest, and check the row count
+id_columns = ["player_id", "player", "team"]
+numeric_columns = [c for c in shooting.columns if c not in id_columns]
+shooting_long = shooting.unpivot(
+    on=numeric_columns, ____, variable_name="stat", value_name="value"
+)
+assert shooting_long.height == ____
+shooting_long.shape, shooting_long.schema["value"]
+```
+
+---
+
+### 35. Silent Failure 2: A Number Column Read as Text
+
+Item 29 found that polars read `height_w_shoes` as text, with no warning. The
+`combine` table from Day 2 still has it that way. What does text do that a number
+would not?
+
+```{python}
+#| label: given-text-sort
+# Text sorts character by character
+pl.Series(["99.0", "100.0", "81.5"]).sort().to_list()
+```
+
+```{python}
+# The tallest shoe heights, sorted as text
+
+```
+
+- Text sorts character by character, so `"100.0"` comes before `"81.5"` (because
+  `1` comes before `8`). The shoe heights happen to sort right, but only because
+  every one has two digits before the decimal point. Nothing guarantees that for
+  the next file.
+
+```{python}
+#| error: true
+# How much do shoes add to a player's height?
+
+```
+
+- Arithmetic on text stops with an error that says to cast first. That one is
+  loud. Convert the column, and then check the result.
+
+```{python}
+# Convert the text to numbers, then check the range
+combine = combine.with_columns(col("height_w_shoes").cast(____))
+combine.select(
+    missing=col("height_w_shoes").null_count(),
+    shortest=col("height_w_shoes").min(),
+    tallest=col("height_w_shoes").max(),
+)
+```
+
+```{python}
+# How much do shoes add? The mean, the smallest, and the largest difference
+
+```
+
+```{python}
+# The row with the smallest difference
+
+```
+
+- The range of heights looks believable. The difference does not: shoes add about
+  an inch, yet one row is 5 inches *shorter* in shoes. That is a data-entry error,
+  and no tool flagged it. It showed up only once the column was a number and we
+  checked a range.
+- Cast or convert types right after you import or reshape. Then check the result:
+  a missing value or an impossible range means something failed for some rows.
+
+---
+
+### 36. Silent Failure 3: Two Values, One Bar
+
+You ask an AI assistant for a chart that compares the 2-point and 3-point
+percentages of the same five players. It returns this code and says: "Here is a
+bar chart of the shooting percentages for the five players."
+
+```{python}
+#| label: given-ai-chart
+# Code from an AI assistant
+px.bar(five_long, x="player", y="percent", title="Shooting percentages")
+```
+
+- plotly stacked the 2-point and 3-point percentages into one bar per player, in
+  one color. Each bar now looks like a single percentage between about 0.94
+  and 1.02, which is not any statistic at all. Nothing in the output says that
+  two values were added.
+- The AI described the chart it meant to draw, not the one it drew. Read the
+  chart, not the description of it.
+- Map `shot_type` to `color`, and use `barmode="group"` to put the bars side by
+  side (item 33).
+
+---
+
+### 37. Silent Failure 4: Parts and a Total in One Bar
+
+`per100` has three rebounding columns: `orb` (offensive), `drb` (defensive), and
+`trb` (total), all per 100 possessions. It is tempting to stack all three into one
+bar per player.
+
+```{python}
+# Stack the three rebound columns for the five players
+
+```
+
+```{python}
+# Is trb the sum of the other two?
+
+```
+
+- No error, and the bars look reasonable. But `trb` is the sum of `orb` and `drb`
+  (they differ by at most 0.1, from rounding), so every rebound is counted twice.
+  Each bar is twice the player's real total.
+- The reshape put three columns into one, but only two of them divide the
+  rebounds into separate groups. Read what each column measures before you stack
+  them.
+
+```{python}
+# Stack only the parts that do not overlap
+px.bar(
+    per100.filter(col("player").is_in(names)).unpivot(
+        ____, index="player",
+        variable_name="rebound_type", value_name="per_100",
+    ),
+    x="player", y="per_100", color="rebound_type",
+    title="Offensive and defensive rebounds per 100 possessions, NBA 2025-26",
+)
+```
+
+---
+
+### 38. Your Turn: Pick Your Own Players
+
+Choose three to five players, reshape their 2-point and 3-point percentages, and
+plot them side by side. Check the row count after the reshape before you plot.
+
+```{python}
+# Your players, reshaped and checked
+
+```
+
+```{python}
+# Side-by-side bars
+
+```
+
+Now `fg_percent`, the share of all field goals made. Is it the average of
+`2pt_percent` and `3pt_percent`? Check it two ways.
+
+```{python}
+# The plain average of the two percentages, for one player
+
+```
+
+```{python}
+# The average weighted by each shot type's share of attempts, for every player
+
+```
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### 39. When Wide Is the Right Shape
+
+Long data suits plots and grouped summaries. Wide data suits calculations across
+columns, and tables for a reader.
+
+```{python}
+# In the wide shape, check that the 2-point and 3-point shares add up to 1
+shooting.select(
+    largest_gap=(____ - 1).abs().max()
+)
+```
+
+```{python}
+# Points per shot by type: 2 or 3 points times the make percentage
+
+```
+
+```{python}
+# From long back to wide with pivot
+five_long.pivot(____)
+```
+
+```{python}
+#| error: true
+# pivot refuses duplicate player-measurement pairs instead of guessing
+
+```
+
+- `wingspan` has a row for each combine, so a player measured twice (Charles
+  Bassey, from Day 2) has two wingspans. `pivot` stops, because it cannot know
+  which value to keep. A loud failure like this one is the kind we want.
+
+---
+
+### Critical Thinking Check: What Does This Not Say?
+
+The bar chart in item 33 shows a lower 3-point percentage than 2-point percentage
+for all five players.
+
+```{python}
+# How common is that across the league?
+
+```
+
+```{python}
+# The same, for players with about 100 or more 3-point attempts
+
+```
+
+What does the chart show, and what does it **not** entitle us to claim?
+
+**Discussed answer:** in the walkthrough answers.
+
+---
+
+### Day 3 Review Questions
+
+**(3.1)** In the wide `shooting` table, the shot type is stored in the column
+names `2pt_percent` and `3pt_percent`. Where does it belong in tidy data?
+
+A. In the column names, as it is now. \
+B. In its own column, with one row for each player and shot type. \
+C. In the row index. \
+D. In the title of the plot.
+
+---
+
+**(3.2)** You run `shooting.unpivot(variable_name="stat", value_name="value")`
+with no `index` and no `on`. What happens?
+
+A. polars raises an error, because `index` is required. \
+B. It drops the `player` column and keeps the numbers. \
+C. It stacks every column, including `player`, and turns every value into text,
+with no error. \
+D. It returns the same table, unchanged.
+
+---
+
+**(3.3)** polars reads a column of numbers as text, because its first 100 rows are
+empty. What happens when you subtract another column from it?
+
+A. polars returns wrong numbers, with no error. \
+B. polars stops with an error that says to cast first. \
+C. polars returns missing values. \
+D. polars converts the text to numbers for you.
+
+---
+
+**(3.4)** Centers have the largest wingspan advantage and the most blocks. Which
+statement does the overall correlation support?
+
+A. A longer wingspan causes more blocks. \
+B. Across measured players in 2025-26, a bigger wingspan advantage went with more
+blocks, and position accounts for part of that. \
+C. Wingspan has nothing to do with blocks, because position explains it all. \
+D. Every center blocks more shots than every guard.
+
+---
+
+**(3.5)** You stack `orb`, `drb`, and `trb` into one bar per player. Why is every
+bar about twice the player's real total?
+
+A. The data has an error. \
+B. plotly adds a margin to stacked bars. \
+C. `trb` is the sum of `orb` and `drb`, so every rebound is counted twice. \
+D. The values are per 100 possessions, not per game.
